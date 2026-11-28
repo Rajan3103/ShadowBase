@@ -35,6 +35,12 @@ export const DEFAULT_HEAVY_THRESHOLD = 50
 // The rule name used (by the server and by us) for dropping a heavily queried column.
 export const CRITICAL_RULE = 'DROPPED_HEAVILY_QUERIED_COLUMN'
 
+// Suggested fixes for dropped columns (the same advice the backend gives).
+export const FIX_HEAVY_COLUMN =
+  'Apply the Expand-Contract pattern: stop querying this column in active code, deploy changes, and verify before executing DROP COLUMN.'
+export const FIX_DROP_COLUMN =
+  'Verify no application queries or background services reference this column before executing DROP COLUMN.'
+
 // Returns the saved threshold (a whole number of 1 or more), or 50 if none / invalid.
 export function getHeavyThreshold() {
   try {
@@ -346,13 +352,20 @@ export function countByLevel(findings) {
 
 // Makes one finding look the same whichever check produced it:
 // level always lowercase, line a number (or null), missing fields as null.
+// Server findings may also have: column, suggestedFix, queryCount — these are kept.
 function normalizeFinding(finding) {
   const line = Number(finding?.line)
   const rule = finding?.rule ?? ''
   const message = finding?.message ?? ''
-  // How many recent queries use the dropped column (CRITICAL findings only). The local
-  // check sets it directly; for the server we read it from "(120 recent queries)".
-  let usageCount = Number.isFinite(finding?.usageCount) ? finding.usageCount : null
+  // How many recent queries use the dropped column. Taken from (in this order):
+  //   queryCount (newer server), usageCount (our local check),
+  //   or "(120 recent queries)" in the message of a CRITICAL finding (older server).
+  let usageCount = null
+  if (finding?.queryCount != null && Number.isFinite(Number(finding.queryCount))) {
+    usageCount = Number(finding.queryCount)
+  } else if (Number.isFinite(finding?.usageCount)) {
+    usageCount = finding.usageCount
+  }
   if (usageCount === null && rule === CRITICAL_RULE) {
     const match = message.match(/\((\d+)\s+recent quer/i)
     if (match) usageCount = Number(match[1])
@@ -365,8 +378,14 @@ function normalizeFinding(finding) {
     statement: finding?.statement || null,
     table: finding?.table || null,
     column: finding?.column || null,
+    suggestedFix: finding?.suggestedFix || null,
     usageCount,
   }
+}
+
+// How many CRITICAL (dropped heavily queried column) findings there are.
+function countCritical(findings) {
+  return findings.filter((finding) => finding.rule === CRITICAL_RULE).length
 }
 
 // Local extra check: for every "ALTER TABLE t DROP COLUMN c" finding, look up how often
@@ -402,6 +421,7 @@ async function findHeavyColumnDrops(findings, threshold) {
           `CRITICAL: Dropping heavily queried column '${drop.column}' on table '${drop.table}' ` +
           `(${count} recent queries). Live queries that still use it will fail after this migration.`,
         usageCount: count,
+        suggestedFix: FIX_HEAVY_COLUMN,
       })
     }
   }
@@ -419,7 +439,12 @@ async function localResult(sql, reason, threshold) {
     source: 'local',
     reason: reason || null,
     threshold,
-    summary: { ...counts, total: findings.length, hasBreakingRisks: counts.high > 0 },
+    summary: {
+      ...counts,
+      total: findings.length,
+      hasBreakingRisks: counts.high > 0,
+      heavilyQueriedCount: countCritical(findings), // 0 unless the heavy-column check found some
+    },
     findings,
   }
 }
@@ -427,7 +452,8 @@ async function localResult(sql, reason, threshold) {
 // Checks a migration script for risks.
 // - Real backend: POST /api/analysis/migration-risk → { source: "server", summary, findings }
 // - Mock mode, or the server request fails: the local check → { source: "local", reason?, ... }
-// summary = { high, medium, low, total, hasBreakingRisks }; threshold = the heavy-column setting.
+// summary = { high, medium, low, total, hasBreakingRisks, heavilyQueriedCount };
+// threshold = the heavy-column setting.
 export async function analyzeMigrationWithFallback(sql) {
   const threshold = getHeavyThreshold()
   if (isMockMode()) return localResult(sql, null, threshold)
@@ -447,6 +473,8 @@ export async function analyzeMigrationWithFallback(sql) {
         low: data?.lowRisks ?? counts.low,
         total: data?.totalRisks ?? findings.length,
         hasBreakingRisks: Boolean(data?.hasBreakingRisks) || counts.high > 0,
+        // How many heavily queried columns the script drops (older servers don't send it).
+        heavilyQueriedCount: Number(data?.heavilyQueriedCount) || countCritical(findings),
       },
       findings,
     }

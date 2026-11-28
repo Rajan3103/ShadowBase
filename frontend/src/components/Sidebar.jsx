@@ -11,6 +11,7 @@ const HEALTH_CHECK_INTERVAL_MS = 15000 // check the backend every 15 seconds
 
 // The links shown in the sidebar: where they go and what they say.
 const links = [
+  { to: '/overview', label: 'Overview' },
   { to: '/editor', label: 'SQL Editor' },
   { to: '/sandboxes', label: 'Sandboxes' },
   { to: '/datasources', label: 'Data Sources' },

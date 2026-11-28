@@ -2,6 +2,8 @@
 // Shows how many recent queries used each column of one table, as a bar chart.
 // Bars at or above the "heavily queried" threshold (Settings page) are red: dropping those
 // columns would break live traffic. It reloads by itself every 10 seconds.
+// The table is picked from a dropdown of tracked tables (GET /api/analysis/column-usage/tables);
+// "Custom…" shows a text box for any other table name.
 import { useEffect, useState } from 'react'
 import {
   BarChart,
@@ -14,11 +16,12 @@ import {
   ReferenceLine,
   ResponsiveContainer,
 } from 'recharts'
-import { getColumnUsage, resetColumnUsage, getErrorMessage } from '../services/api.js'
+import { getColumnUsage, getTrackedTables, resetColumnUsage, getErrorMessage } from '../services/api.js'
 import { getHeavyThreshold } from '../services/migrationRisk.js'
 
 const REFRESH_INTERVAL_MS = 10000 // reload every 10 seconds
 const DEFAULT_TABLE = 'customers'
+const CUSTOM_OPTION = '__custom__' // the dropdown value for "Custom…"
 
 function ColumnUsagePanel() {
   const [threshold] = useState(getHeavyThreshold) // read from Settings when the panel opens
@@ -27,6 +30,9 @@ function ColumnUsagePanel() {
   const [reloadKey, setReloadKey] = useState(0) // goes up by 1 to force a reload
   // The last answer: { table, usage } on success, or { table, error } on failure.
   const [data, setData] = useState(null)
+  // Tables that have usage data (null until the first answer; stays as before on errors).
+  const [trackedTables, setTrackedTables] = useState(null)
+  const [useCustom, setUseCustom] = useState(false) // "Custom…" chosen in the dropdown?
 
   // Reset usage (with an inline confirm)
   const [isConfirmingReset, setIsConfirmingReset] = useState(false)
@@ -42,6 +48,10 @@ function ColumnUsagePanel() {
       getColumnUsage(table)
         .then((usage) => !cancelled && setData({ table, usage: usage || {} }))
         .catch((err) => !cancelled && setData({ table, error: getErrorMessage(err) }))
+      // Also refresh the dropdown list. If it fails, keep the old list (no extra error).
+      getTrackedTables()
+        .then((list) => !cancelled && setTrackedTables(list))
+        .catch(() => {})
     }
 
     load()
@@ -51,6 +61,18 @@ function ColumnUsagePanel() {
       clearInterval(timer)
     }
   }, [table, reloadKey])
+
+  // A table (or "Custom…") was picked in the dropdown.
+  function handleSelectTable(event) {
+    const value = event.target.value
+    if (value === CUSTOM_OPTION) {
+      setUseCustom(true) // show the text box; the chart keeps the current table until "Load"
+      setTableInput(table)
+      return
+    }
+    setUseCustom(false)
+    setTable(value)
+  }
 
   // "Load" button (or Enter in the box): show the typed table.
   function handleLoad(event) {
@@ -86,23 +108,47 @@ function ColumnUsagePanel() {
     : []
   const heavyCount = rows.filter((row) => row.count >= threshold).length
 
+  // Dropdown choices: the tracked tables, plus the table on screen if it isn't one of them
+  // (e.g. "customers" before the list has loaded, or a custom table).
+  const tableOptions = [...(trackedTables || [])]
+  if (!tableOptions.includes(table)) tableOptions.unshift(table)
+
   return (
     <div className="chart-panel usage-panel">
       {/* ---- Title, table box, buttons ---- */}
       <div className="usage-toolbar">
         <p className="metric-label usage-title">Column usage (live traffic)</p>
-        <form className="usage-form" onSubmit={handleLoad}>
-          <input
-            type="text"
+        <div className="usage-form">
+          <select
             className="text-input"
-            aria-label="Table name"
-            value={tableInput}
-            onChange={(event) => setTableInput(event.target.value)}
-          />
-          <button type="submit" className="small-button">
-            Load
-          </button>
-        </form>
+            aria-label="Table"
+            value={useCustom ? CUSTOM_OPTION : table}
+            onChange={handleSelectTable}
+          >
+            {tableOptions.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+            <option value={CUSTOM_OPTION}>Custom…</option>
+          </select>
+          {/* "Custom…": type any table name, then Load */}
+          {useCustom && (
+            <form className="usage-form" onSubmit={handleLoad}>
+              <input
+                type="text"
+                className="text-input"
+                aria-label="Table name"
+                placeholder="table name"
+                value={tableInput}
+                onChange={(event) => setTableInput(event.target.value)}
+              />
+              <button type="submit" className="small-button">
+                Load
+              </button>
+            </form>
+          )}
+        </div>
         <button
           className="small-button danger"
           onClick={() => setIsConfirmingReset(true)}
