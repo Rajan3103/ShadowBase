@@ -159,8 +159,19 @@ ShadowBase/
 │   │   └── index.css                 # All styles (dark theme)
 │   ├── vite.config.js                # Dev server, proxies /api to localhost:8080
 │   └── package.json
+├── docker/
+│   └── debezium/                     # MySQL + Debezium + Kafka CDC stack (docker-compose, connector, checks)
 └── README.md
 ```
+
+Each folder has its own README with setup, configuration and testing details:
+
+| Folder | README |
+|---|---|
+| `backend/` | [backend/README.md](backend/README.md) – Spring Boot API, configuration, full endpoint list, tests |
+| `frontend/` | [frontend/README.md](frontend/README.md) – React UI, mock vs live mode, pages, browser storage |
+| `replayer/` | [replayer/README.md](replayer/README.md) – Kafka replayer, message format, run and test |
+| `docker/` | [docker/README.md](docker/README.md) – CDC pipeline: start, prepare MySQL, register the connector |
 
 ## 🚀 Getting Started
 
