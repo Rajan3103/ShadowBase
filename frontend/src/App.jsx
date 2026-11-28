@@ -11,6 +11,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/Sidebar.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import ShortcutsHelp from './components/ShortcutsHelp.jsx'
+import OverviewPage from './pages/OverviewPage.jsx'
 import EditorPage from './pages/EditorPage.jsx'
 import SandboxesPage from './pages/SandboxesPage.jsx'
 import DataSourcesPage from './pages/DataSourcesPage.jsx'
@@ -81,8 +82,9 @@ function App() {
         {/* key = the address: a new page gets a fresh boundary (an old error disappears). */}
         <ErrorBoundary key={location.pathname}>
           <Routes>
-            {/* Visiting "/" sends the user to "/editor" */}
-            <Route path="/" element={<Navigate to="/editor" replace />} />
+            {/* Visiting "/" sends the user to the Overview page */}
+            <Route path="/" element={<Navigate to="/overview" replace />} />
+            <Route path="/overview" element={<OverviewPage />} />
             <Route
               path="/editor"
               element={<EditorPage focusMode={focusMode} onToggleFocusMode={toggleFocusMode} />}

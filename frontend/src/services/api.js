@@ -5,7 +5,13 @@ import axios from 'axios'
 // Used only by the mock branch of analyzeMigrationRemote (the browser-side risk check).
 // migrationRisk.js also imports this file; that is fine because the functions are only
 // called later, after both files have loaded.
-import { analyzeMigration } from './migrationRisk.js'
+import {
+  analyzeMigration,
+  CRITICAL_RULE,
+  DEFAULT_HEAVY_THRESHOLD,
+  FIX_HEAVY_COLUMN,
+  FIX_DROP_COLUMN,
+} from './migrationRisk.js'
 
 // ---------- Setup ----------
 
@@ -474,7 +480,34 @@ export async function analyzeMigrationRemote(sql, threshold) {
   if (isMockMode()) {
     await wait(MOCK_DELAY)
     // Mock: run the browser-side check and shape the answer like the server's.
-    const findings = analyzeMigration(sql).map((f) => ({ ...f, level: f.level.toUpperCase() }))
+    const limit = typeof threshold === 'number' && threshold > 0 ? threshold : DEFAULT_HEAVY_THRESHOLD
+    const findings = []
+    for (const f of analyzeMigration(sql)) {
+      if (f.rule !== 'DROP_COLUMN') {
+        findings.push({ ...f, level: f.level.toUpperCase() })
+        continue
+      }
+      // DROP COLUMN: add the column, how often it is queried, and a suggested fix.
+      const queryCount = mockColumnUsage[f.table]?.[f.column] ?? 0
+      const heavy = queryCount >= limit
+      findings.push({
+        ...f,
+        level: 'HIGH',
+        queryCount,
+        suggestedFix: heavy ? FIX_HEAVY_COLUMN : FIX_DROP_COLUMN,
+      })
+      // A heavily queried column also gets the CRITICAL finding, like the real server.
+      if (heavy) {
+        findings.push({
+          ...f,
+          level: 'HIGH',
+          rule: CRITICAL_RULE,
+          message: `CRITICAL: Dropping heavily queried column '${f.column}' on table '${f.table}' (${queryCount} recent queries).`,
+          queryCount,
+          suggestedFix: FIX_HEAVY_COLUMN,
+        })
+      }
+    }
     const count = (level) => findings.filter((f) => f.level === level).length
     return {
       totalRisks: findings.length,
@@ -482,6 +515,7 @@ export async function analyzeMigrationRemote(sql, threshold) {
       mediumRisks: count('MEDIUM'),
       lowRisks: count('LOW'),
       hasBreakingRisks: count('HIGH') > 0,
+      heavilyQueriedCount: findings.filter((f) => f.rule === CRITICAL_RULE).length,
       findings,
     }
   }
@@ -506,6 +540,27 @@ export async function getColumnUsage(table) {
     return copy(mockColumnUsage[table] || {})
   }
   const response = await http.get('/api/analysis/column-usage', { params: { table } })
+  return response.data || {}
+}
+
+// GET /api/analysis/column-usage/tables → ["customers", "orders"] (tables with usage data).
+export async function getTrackedTables() {
+  if (isMockMode()) {
+    await wait(MOCK_DELAY)
+    // Only tables that still have some usage recorded (after "Reset usage" the list is empty).
+    return Object.keys(mockColumnUsage).filter((t) => Object.keys(mockColumnUsage[t]).length > 0)
+  }
+  const response = await http.get('/api/analysis/column-usage/tables')
+  return Array.isArray(response.data) ? response.data : []
+}
+
+// GET /api/analysis/column-usage (no table) → { customers: { email: 120 }, orders: { ... } }
+export async function getAllColumnUsage() {
+  if (isMockMode()) {
+    await wait(MOCK_DELAY)
+    return copy(mockColumnUsage)
+  }
+  const response = await http.get('/api/analysis/column-usage')
   return response.data || {}
 }
 

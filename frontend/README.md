@@ -5,12 +5,18 @@ Write and test migration scripts against shadow database containers, and watch l
 
 ## Features
 
+- **Overview** (start page, `/` opens it)
+  - What ShadowBase does, and an architecture diagram (Production DB → Debezium → Kafka → Replayer → Shadow DB, with React UI ⇄ Spring Boot API) that stacks vertically on phones
+  - Live status cards: Backend, Debezium connector, Active sandbox and Live traffic (tables / columns tracked / heavily queried), refreshed every 15 seconds
+  - Quick start checklist (6 steps, ticks saved in the browser, progress bar) and cards linking to every module
 - **SQL Editor**
   - Choose the target container in the active sandbox
   - Run queries (button or **Ctrl+Enter** / **Cmd+Enter**) and see results with a row count, time and message
   - **Apply Migration** with an in-page safety confirmation
   - **Check Risk**: lists risky operations (DROP, RENAME, type changes, …) with level, line, table and statement; click a finding to jump to its line. Risky lines are underlined in the editor. Apply Migration requires a tick-box when there are high / breaking risks
   - **Heavily queried columns**: dropping a column that live traffic still uses (at least the threshold from Settings) shows a bold **CRITICAL** finding on top, a usage bar (`120 queries · threshold 50`) and a red banner
+  - Each finding shows its table and column as tags; the summary adds "· N heavily queried column(s) dropped"
+  - **Suggested fix**: findings can include a fix (from the server, or from the local check). **Copy** it, or **Insert below** to add it at the end of the script (plain-English advice is added as `--` comment lines)
   - **Load demo script**: a breaking example migration for demos
   - History of the last 20 scripts you ran
   - Save, load and delete named scripts; **Open** a `.sql` file and **Export** to `.sql`
@@ -31,7 +37,7 @@ Write and test migration scripts against shadow database containers, and watch l
   - Badge showing the data source: Mock data / Live / Live unavailable (fallback); "Last updated" time and a pulse dot while live
   - Error-rate chart with a 5% warning line
   - **Reset**: in live mode also resets the backend counters and clears the console
-  - **Column usage**: bar chart of how many recent queries used each column of a table (red at or above the heavy threshold), refreshed every 10 seconds, with **Reset usage**
+  - **Column usage**: bar chart of how many recent queries used each column of a table (red at or above the heavy threshold), refreshed every 10 seconds, with **Reset usage**. Pick the table from a dropdown of tracked tables, or **Custom…** to type any name
   - Live SQL error console with filters and a **Copy** button per line (can be shown or hidden)
 - **Settings**
   - Turn mock mode on or off
@@ -102,7 +108,7 @@ The dashboard has its own setting: **Settings → Dashboard data source**.
 | Users | `GET /api/users`, `POST /api/users`, `GET /api/users/demo` (also used as the health check) |
 | Metrics | `GET /api/metrics`, `POST /api/metrics/reset`, `GET /api/metrics/errors?limit=50` |
 | Risk check | `POST /api/analysis/migration-risk` (body `{ sql, heavilyQueriedThreshold? }`) |
-| Column usage | `GET /api/analysis/column-usage?table=…`, `POST /api/analysis/column-usage`, `POST /api/analysis/column-usage/reset` |
+| Column usage | `GET /api/analysis/column-usage?table=…`, `GET /api/analysis/column-usage` (all tables), `GET /api/analysis/column-usage/tables`, `POST /api/analysis/column-usage`, `POST /api/analysis/column-usage/reset` |
 | Kafka Connect (port 8083, via `/connect`) | `GET /connectors/shadowbase-mysql-connector/status` |
 | Data sources | `GET /api/datasources`, `POST /api/datasources`, `DELETE /api/datasources/{id}`, `POST /api/datasources/{id}/test`, `POST /api/datasources/test`, `POST /api/sandboxes/{sandboxId}/containers/{containerId}/datasource/{dataSourceId}` |
 
@@ -120,8 +126,10 @@ src/
 │   ├── SandboxCard.jsx       # One sandbox: actions, containers, schema import, seeding
 │   ├── ErrorConsole.jsx      # Live SQL error console with filters
 │   ├── ColumnUsagePanel.jsx  # Column usage bar chart (Dashboard)
+│   ├── ArchitectureDiagram.jsx # Inline SVG "How it works" diagram (Overview)
 │   └── PipelineStatus.jsx    # CDC pipeline status (Dashboard)
 ├── pages/
+│   ├── OverviewPage.jsx      # Start page: diagram, live status, quick start, modules
 │   ├── EditorPage.jsx        # SQL editor, migrations, history, saved scripts, layouts
 │   ├── SandboxesPage.jsx     # List and create sandboxes
 │   ├── DataSourcesPage.jsx   # Data sources: test, link, delete, add
@@ -149,6 +157,7 @@ src/
 | `shadowbase.showConsole` | Dashboard error console shown / hidden |
 | `shadowbase.metricsSource` | Dashboard data source: `mock` (default) or `polling` (live) |
 | `shadowbase.heavyThreshold` | Heavily queried threshold in queries (default `50`) |
+| `shadowbase.quickstart` | Ticked Quick start steps on the Overview page |
 
 To reset everything, clear the site data in your browser (DevTools → Application → Local Storage).
 

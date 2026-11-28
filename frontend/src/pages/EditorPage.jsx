@@ -98,10 +98,31 @@ function toFileName(name) {
 }
 
 // The summary line for a risk check, e.g. "2 high, 1 medium, 0 low risks".
-// "summary" is { high, medium, low, total, hasBreakingRisks }.
+// "summary" is { high, medium, low, total, hasBreakingRisks, heavilyQueriedCount }.
+// If heavily queried columns are dropped: "... · 1 heavily queried column dropped".
 function riskSummary(summary) {
   if (summary.total === 0) return 'No risky operations found ✓'
-  return `${summary.high} high, ${summary.medium} medium, ${summary.low} low risks`
+  let text = `${summary.high} high, ${summary.medium} medium, ${summary.low} low risks`
+  const heavy = summary.heavilyQueriedCount || 0
+  if (heavy > 0) {
+    text += ` · ${heavy} heavily queried ${heavy === 1 ? 'column' : 'columns'} dropped`
+  }
+  return text
+}
+
+// true if a suggested fix already looks like SQL (then it can be inserted as it is).
+function looksLikeSql(text) {
+  return /^\s*(ALTER|CREATE|DROP|UPDATE|INSERT|DELETE|SELECT|RENAME|BEGIN|COMMIT|WITH)\b/i.test(text)
+}
+
+// The text "Insert below" adds to the script. Plain-English advice becomes "-- " comment
+// lines, so the script still runs; SQL is added as it is.
+function fixAsScriptText(fix) {
+  if (looksLikeSql(fix)) return fix
+  return fix
+    .split('\n')
+    .map((line) => `-- ${line}`)
+    .join('\n')
 }
 
 // Small label saying who did the check: the server (green) or the browser (grey).
@@ -131,12 +152,14 @@ function CriticalBanner() {
   )
 }
 
-// A small bar for a CRITICAL finding: how many queries use the column, compared with the
-// threshold. The bar's full width is 2 × threshold, so the threshold mark sits in the middle.
+// A small bar: how many recent queries use the column, compared with the threshold.
+// The bar's full width is 2 × threshold, so the threshold mark sits in the middle.
+// Red at or above the threshold, accent colour below it.
 function UsageBar({ count, threshold }) {
   const percent = Math.min(100, (count / (threshold * 2)) * 100)
+  const isHeavy = count >= threshold
   return (
-    <span className="usage-bar-row">
+    <span className={isHeavy ? 'usage-bar-row' : 'usage-bar-row below'}>
       <span className="usage-bar" aria-hidden="true">
         <span className="usage-bar-fill" style={{ width: `${percent}%` }} />
         <span className="usage-bar-mark" />
@@ -148,10 +171,29 @@ function UsageBar({ count, threshold }) {
   )
 }
 
+// The "Suggested fix" box under a finding, with Copy and Insert below buttons.
+function SuggestedFix({ fix, onCopy, onInsert }) {
+  return (
+    <div className="fix-box">
+      <div className="fix-box-head">
+        <span className="fix-box-title">Suggested fix</span>
+        <button className="small-button" onClick={() => onCopy(fix)}>
+          Copy
+        </button>
+        <button className="small-button" onClick={() => onInsert(fix)}>
+          Insert below
+        </button>
+      </div>
+      <pre className="fix-box-text">{fix}</pre>
+    </div>
+  )
+}
+
 // Shows a list of risk findings. Clicking one calls onSelect(line) to jump there.
 // Used by the "Check Risk" panel and inside the Apply Migration confirmation.
 // CRITICAL findings (dropped heavily queried columns) are shown first.
-function RiskFindings({ findings, threshold, onSelect }) {
+// onCopyFix / onInsertFix handle the buttons of the "Suggested fix" box.
+function RiskFindings({ findings, threshold, onSelect, onCopyFix, onInsertFix }) {
   if (findings.length === 0) return null
   // Put CRITICAL findings on top; the others keep their order.
   const sorted = [
@@ -176,8 +218,14 @@ function RiskFindings({ findings, threshold, onSelect }) {
             )}
             <span className="risk-line-number">{finding.line ? `Line ${finding.line}` : 'Line ?'}</span>
             {finding.table && <span className="table-tag">{finding.table}</span>}
+            {finding.column && (
+              <span className="table-tag column-tag" title="Column">
+                {finding.column}
+              </span>
+            )}
             <span className="risk-message">{finding.message}</span>
-            {finding.rule === CRITICAL_RULE && finding.usageCount != null && (
+            {/* The usage bar, whenever we know how often the column is queried */}
+            {finding.usageCount != null && (
               <UsageBar count={finding.usageCount} threshold={threshold} />
             )}
             {/* The statement on one line, cut off with "..."; hover to see all of it. */}
@@ -187,6 +235,10 @@ function RiskFindings({ findings, threshold, onSelect }) {
               </code>
             )}
           </button>
+          {/* Outside the button above, because a button can't contain other buttons. */}
+          {finding.suggestedFix && (
+            <SuggestedFix fix={finding.suggestedFix} onCopy={onCopyFix} onInsert={onInsertFix} />
+          )}
         </li>
       ))}
     </ul>
@@ -323,6 +375,38 @@ function EditorPage({ focusMode, onToggleFocusMode }) {
   // (the user may have typed while the server was answering).
   function showDecorationsIfCurrent(findings, checkedSql) {
     if (editorRef.current?.getValue() === checkedSql) showRiskDecorations(findings)
+  }
+
+  // "Copy" in a Suggested fix box. The clipboard can be blocked, so try/catch.
+  async function handleCopyFix(fix) {
+    try {
+      await navigator.clipboard.writeText(fix)
+      toast.success('Suggested fix copied')
+    } catch {
+      toast.error('Could not copy to the clipboard.')
+    }
+  }
+
+  // "Insert below": add the fix as new line(s) at the end of the script, using Monaco.
+  // (Typing-style edits keep Undo working, and the editor tells the page the text changed.)
+  function handleInsertFix(fix) {
+    const editor = editorRef.current
+    const monaco = monacoRef.current
+    const model = editor?.getModel()
+    if (!model) return // editor not loaded yet
+    const lastLine = model.getLineCount()
+    const endColumn = model.getLineMaxColumn(lastLine)
+    // Start on a new line unless the last line is already empty.
+    const prefix = model.getLineContent(lastLine).trim() === '' ? '' : '\n'
+    editor.executeEdits('suggested-fix', [
+      {
+        range: new monaco.Range(lastLine, endColumn, lastLine, endColumn),
+        text: `${prefix}${fixAsScriptText(fix)}\n`,
+      },
+    ])
+    editor.pushUndoStop()
+    editor.revealLine(model.getLineCount())
+    toast.success('Suggested fix added at the end of the script')
   }
 
   // Moves the editor's cursor to a line and scrolls it into view.
@@ -704,6 +788,8 @@ function EditorPage({ focusMode, onToggleFocusMode }) {
             findings={riskResult.findings}
             threshold={riskResult.threshold}
             onSelect={jumpToLine}
+            onCopyFix={handleCopyFix}
+            onInsertFix={handleInsertFix}
           />
         </div>
       )}
@@ -869,6 +955,8 @@ function EditorPage({ focusMode, onToggleFocusMode }) {
                 findings={confirmRisk.findings}
                 threshold={confirmRisk.threshold}
                 onSelect={jumpToLine}
+                onCopyFix={handleCopyFix}
+                onInsertFix={handleInsertFix}
               />
             </>
           ) : (
