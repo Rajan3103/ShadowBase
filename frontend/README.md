@@ -1,7 +1,9 @@
 # ShadowBase – Frontend
 
 The browser UI for **ShadowBase**, a zero-downtime schema migration sandbox.
-Write and test migration scripts against shadow database containers, and watch live shadow-traffic errors before anything reaches production.
+Write and test migration scripts against shadow database containers, check them for breaking changes, and watch live shadow-traffic errors before anything reaches production.
+
+It talks to the [backend](../backend/README.md) on port 8080 and to Kafka Connect (the [CDC pipeline](../docker/README.md)) on port 8083. With **mock mode** (the default) it works without either.
 
 ## Features
 
@@ -32,7 +34,7 @@ Write and test migration scripts against shadow database containers, and watch l
   - **Link to active container** and **Delete** (with an inline confirm)
   - **Add data source** form with **Test connection** before saving (the password is never shown or stored in the browser)
 - **Dashboard**
-  - **CDC pipeline status**: MySQL source (binlog) → Debezium connector → Kafka topic → Replayer → Shadow DB, each with a coloured status; the connector status comes from Kafka Connect every 10 seconds (**Check now** to refresh); a failed task shows its error under **Details**, and an unregistered connector shows the command to register it
+  - **CDC pipeline status**: MySQL source (binlog) → Debezium connector → Kafka topic → Replayer → Shadow DB, each with a coloured status; the connector status comes from Kafka Connect every 10 seconds (**Check now** to refresh); a failed task shows its error under **Details**, and an unregistered connector shows how to register it
   - Live metrics: queries replayed, failed queries, error rate and status
   - Badge showing the data source: Mock data / Live / Live unavailable (fallback); "Last updated" time and a pulse dot while live
   - Error-rate chart with a 5% warning line
@@ -44,28 +46,45 @@ Write and test migration scripts against shadow database containers, and watch l
   - Dashboard data source: Mock or Live from backend
   - **Heavily queried threshold (queries)**: default 50; dropping a column used by at least this many recent queries is CRITICAL (used by the risk check and the column usage chart)
   - Choose, enter or create a user ID
-- **Sidebar**: backend status (Online / Offline / Mock mode), checked every 15 seconds
+- **Across the app**
+  - **Sidebar**: backend status (Online / Offline / Mock mode), checked every 15 seconds, and a **Shortcuts (?)** link
+  - **Toast notifications** (bottom-right) for sandbox, script, migration, data source and metrics actions; errors stay longer (7 s)
+  - **Error boundary**: if a page crashes, it shows the error with **Try again** and **Go to SQL Editor**, and the rest of the app keeps working
+  - **404 page** for unknown addresses, with links to the main pages
+  - **Keyboard shortcuts help**: press **?** (when not typing) to open it; **Esc** closes it first, the next Esc exits focus mode
+  - Tab titles per page (e.g. "SQL Editor · ShadowBase") and a visible focus ring for keyboard users
 
 ## Tech stack
 
 - [React 19](https://react.dev)
-- [Vite](https://vite.dev)
-- [React Router](https://reactrouter.com)
+- [Vite 8](https://vite.dev)
+- [React Router 7](https://reactrouter.com)
 - [Monaco Editor](https://github.com/suren-atoyan/monaco-react) (`@monaco-editor/react`)
 - [Axios](https://axios-http.com)
 - [Recharts](https://recharts.org)
+- [oxlint](https://oxc.rs) for linting
+- Plain CSS (`src/index.css`), no UI library
 
 ## Prerequisites
 
-- **Node.js 20+** (Vite needs 20.19+ or 22.12+). Check with `node -v`.
+- **Node.js 20.19+ or 22.12+** (needed by Vite). Check with `node -v`.
 
 ## Run it
 
-```bash
+```powershell
+cd frontend
 npm install      # install dependencies (first time, or after package.json changes)
 npm run dev      # start the dev server at http://localhost:5173
-npm run build    # production build into dist/
 ```
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server with hot reload on http://localhost:5173 |
+| `npm run build` | Production build into `dist/` |
+| `npm run preview` | Serve the `dist/` build locally |
+| `npm run lint` | Check the code with oxlint |
+
+> After changing `vite.config.js` (for example the proxies), stop and restart `npm run dev`.
 
 ## Mock mode vs real backend
 
@@ -73,9 +92,9 @@ npm run build    # production build into dist/
 
 To use the real backend:
 
-1. Start the Spring Boot backend on **http://localhost:8080** (see the main [README](../README.md)).
+1. Start the Spring Boot backend on **http://localhost:8080** (see [backend/README.md](../backend/README.md)).
 2. Run `npm run dev`. The Vite dev server forwards every request starting with `/api` to `http://localhost:8080` (see `vite.config.js`), so there are no CORS problems.
-   Requests starting with `/connect` go to **Kafka Connect** on `http://localhost:8083`, with `/connect` removed (e.g. `/connect/connectors/shadowbase-mysql-connector/status` → `http://localhost:8083/connectors/shadowbase-mysql-connector/status`). This is used by the CDC pipeline panel.
+   Requests starting with `/connect` go to **Kafka Connect** on `http://localhost:8083`, with `/connect` removed (e.g. `/connect/connectors/shadowbase-mysql-connector/status` → `http://localhost:8083/connectors/shadowbase-mysql-connector/status`). This is used by the CDC pipeline panel and the Overview page.
 3. Open **Settings**, untick **Use mock data**, and choose or create a user.
 
 ### Dashboard: Mock vs Live
@@ -85,6 +104,7 @@ The dashboard has its own setting: **Settings → Dashboard data source**.
 - **Mock** (default): numbers and errors are made up in the browser.
 - **Live from backend**: the dashboard polls `GET /api/metrics` every 2 seconds and the error console polls `GET /api/metrics/errors?limit=50` every 3 seconds (only errors with new ids are added, oldest first).
 - If a live request fails **3 times in a row**, the dashboard switches to mock data and shows an amber **"Live unavailable – showing mock data"** badge (hover it to see why). Press **Reset** (or leave and reopen the page) to try live again.
+- "Use mock data" and "Dashboard data source" are separate settings: keep mock data **off** when testing live mode.
 
 ### Risk checker: server vs local
 
@@ -95,7 +115,7 @@ The dashboard has its own setting: **Settings → Dashboard data source**.
 ### CDC pipeline: Mock vs real
 
 - **Mock mode**: the Debezium connector is always shown as `RUNNING`.
-- **Real**: the panel calls Kafka Connect through the `/connect` proxy. If Kafka Connect isn't running it shows *"Kafka Connect not reachable on :8083"*; if the connector isn't registered it shows the `curl` command to register it.
+- **Real**: the panel calls Kafka Connect through the `/connect` proxy. If Kafka Connect isn't running it shows *"Kafka Connect not reachable on :8083"*; if the connector isn't registered it shows how to register it (see [docker/README.md](../docker/README.md)).
 
 ### Backend endpoints the UI uses
 
@@ -112,34 +132,59 @@ The dashboard has its own setting: **Settings → Dashboard data source**.
 | Kafka Connect (port 8083, via `/connect`) | `GET /connectors/shadowbase-mysql-connector/status` |
 | Data sources | `GET /api/datasources`, `POST /api/datasources`, `DELETE /api/datasources/{id}`, `POST /api/datasources/{id}/test`, `POST /api/datasources/test`, `POST /api/sandboxes/{sandboxId}/containers/{containerId}/datasource/{dataSourceId}` |
 
+## Testing
+
+There are no automated UI tests yet. Before opening a pull request:
+
+```powershell
+npm run lint     # should report no new warnings
+npm run build    # must finish with "built in ..."
+```
+
+Then check the app by hand with `npm run dev`:
+
+1. **Mock mode** (default): every page loads; Check Risk on `ALTER TABLE customers DROP COLUMN email;` shows a CRITICAL finding with a suggested fix; Data Sources → Test all shows "3 of 4 connected"; the Dashboard panels update.
+2. **App-wide**: `/unknown` shows the 404 page; `?` opens the shortcuts help and Esc closes it; actions show toasts; tab titles change per page; at phone width (~375 px) nothing scrolls sideways.
+3. **Real backend** (mock data off): the sidebar shows *Online*; queries, risk checks ("Checked by server") and the live dashboard work. With the backend stopped, the app falls back gracefully (Offline, "Checked locally", amber dashboard badge).
+
 ## Folder structure
 
 ```
-src/
-├── main.jsx                  # Entry point: renders <App> inside BrowserRouter
-├── App.jsx                   # Layout (sidebar + page), routes, focus mode
-├── index.css                 # All styles (dark theme)
-├── components/
-│   ├── Sidebar.jsx           # Title, navigation links, backend status
-│   ├── SqlEditor.jsx         # Monaco SQL editor + Ctrl/Cmd+Enter shortcut
-│   ├── ResultsTable.jsx      # Query results, empty message or error
-│   ├── SandboxCard.jsx       # One sandbox: actions, containers, schema import, seeding
-│   ├── ErrorConsole.jsx      # Live SQL error console with filters
-│   ├── ColumnUsagePanel.jsx  # Column usage bar chart (Dashboard)
-│   ├── ArchitectureDiagram.jsx # Inline SVG "How it works" diagram (Overview)
-│   └── PipelineStatus.jsx    # CDC pipeline status (Dashboard)
-├── pages/
-│   ├── OverviewPage.jsx      # Start page: diagram, live status, quick start, modules
-│   ├── EditorPage.jsx        # SQL editor, migrations, history, saved scripts, layouts
-│   ├── SandboxesPage.jsx     # List and create sandboxes
-│   ├── DataSourcesPage.jsx   # Data sources: test, link, delete, add
-│   ├── DashboardPage.jsx     # Live metrics, error-rate chart, error console
-│   └── SettingsPage.jsx      # Mock mode and user settings
-└── services/
-    ├── api.js                # Backend REST calls, with mock mode
-    ├── metrics.js            # Live metrics and error streams (mock or polling)
-    ├── migrationRisk.js      # Migration risk check (server, with local fallback)
-    └── scripts.js            # Saved scripts in localStorage
+frontend/
+├── index.html
+├── package.json
+├── vite.config.js                # Dev server; proxies /api → :8080 and /connect → :8083
+└── src/
+    ├── main.jsx                  # Entry point: BrowserRouter + ToastProvider + App
+    ├── App.jsx                   # Layout, routes, focus mode, "?" shortcut, error boundary
+    ├── index.css                 # All styles (dark theme)
+    ├── components/
+    │   ├── Sidebar.jsx           # Navigation, backend status, "Shortcuts (?)" link
+    │   ├── SqlEditor.jsx         # Monaco SQL editor + Ctrl/Cmd+Enter shortcut
+    │   ├── ResultsTable.jsx      # Query results, empty message or error
+    │   ├── SandboxCard.jsx       # One sandbox: actions, containers, schema import, seeding
+    │   ├── ErrorConsole.jsx      # Live SQL error console with filters
+    │   ├── ColumnUsagePanel.jsx  # Column usage bar chart (Dashboard)
+    │   ├── PipelineStatus.jsx    # CDC pipeline status (Dashboard)
+    │   ├── ArchitectureDiagram.jsx # Inline SVG "How it works" diagram (Overview)
+    │   ├── ToastProvider.jsx     # Toast notifications + useToast() hook
+    │   ├── ErrorBoundary.jsx     # Catches page crashes
+    │   └── ShortcutsHelp.jsx     # Keyboard shortcuts dialog
+    ├── hooks/
+    │   └── useDocumentTitle.js   # Sets the browser tab title
+    ├── pages/
+    │   ├── OverviewPage.jsx      # Start page: diagram, live status, quick start, modules
+    │   ├── EditorPage.jsx        # SQL editor, migrations, risk check, saved scripts, layouts
+    │   ├── SandboxesPage.jsx     # List and create sandboxes
+    │   ├── DataSourcesPage.jsx   # Data sources: test, link, delete, add
+    │   ├── DashboardPage.jsx     # Pipeline, metrics, chart, column usage, error console
+    │   ├── SettingsPage.jsx      # Mock mode, data source, threshold, user settings
+    │   └── NotFoundPage.jsx      # 404 page
+    └── services/
+        ├── api.js                # Backend REST calls, each with a mock branch
+        ├── metrics.js            # Live metrics and error streams (mock or polling)
+        ├── migrationRisk.js      # Migration risk check (server, with local fallback)
+        └── scripts.js            # Saved scripts in localStorage
 ```
 
 ## Browser storage (localStorage)
@@ -161,8 +206,7 @@ src/
 
 To reset everything, clear the site data in your browser (DevTools → Application → Local Storage).
 
-## Screenshots
+## Known limitations
 
-![Editor](docs/editor.png)
-![Sandboxes](docs/sandboxes.png)
-![Dashboard](docs/dashboard.png)
+- **Real-backend mode needs a backend security configuration.** Until the backend allows `/api/**`, its requests are rejected and the sidebar shows *Offline* (see [backend/README.md](../backend/README.md#known-limitations)). Mock mode is not affected.
+- The Overview's Quick start shows `cd docker/debezium && docker compose up -d`. On Windows PowerShell use the command in [docker/README.md](../docker/README.md#2-start-the-services) instead.
