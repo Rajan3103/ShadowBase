@@ -7,6 +7,17 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 
+/**
+ * Replays database change events (INSERT / UPDATE / DELETE) captured from Kafka
+ * against the target ShadowBase sandbox PostgreSQL database.
+ * <p>
+ * Database connection parameters are resolved from environment variables first,
+ * falling back to safe defaults for local development.
+ * <p>
+ * Each replay attempt is recorded in {@link ReplayMetrics} for observability.
+ *
+ * @author Rohan
+ */
 public class SqlReplayService {
 
     private final ReplayMetrics metrics;
@@ -35,9 +46,26 @@ public class SqlReplayService {
         );
     }
 
+    /**
+     * Replays a single CDC event against the sandbox database.
+     * <p>
+     * Builds the SQL statement from the message, executes it, and returns
+     * a {@link ReplayResult} indicating success or failure.
+     *
+     * @param message the CDC event to replay
+     * @return a {@link ReplayResult} with the outcome and executed SQL
+     */
     public ReplayResult replay(ShadowBaseMessage message) {
 
-        String sql = buildSql(message);
+        String sql;
+
+        try {
+            sql = buildSql(message);
+        } catch (IllegalArgumentException e) {
+            metrics.recordFailure();
+            System.out.println("\n[Replay] Skipped - " + e.getMessage());
+            return ReplayResult.failure(null, e.getMessage());
+        }
 
         System.out.println();
         System.out.println("----- SQL Replay -----");
@@ -74,6 +102,7 @@ public class SqlReplayService {
 
             System.out.println("Replay status : FAILED");
             System.out.println("Error         : " + exception.getMessage());
+            System.out.println("SQL State     : " + exception.getSQLState());
 
             ReplayResult result = ReplayResult.failure(
                     sql,
@@ -86,13 +115,26 @@ public class SqlReplayService {
         }
     }
 
+    /**
+     * Builds a SQL statement from the given CDC message based on the operation type.
+     * <p>
+     * Supported operations: {@code INSERT}, {@code UPDATE}, {@code DELETE}.
+     *
+     * @param message the source CDC event
+     * @return a ready-to-execute SQL string
+     * @throws IllegalArgumentException if the operation is null or unsupported
+     */
     private String buildSql(ShadowBaseMessage message) {
 
-        if (message.getOperation() == null) {
-            throw new IllegalArgumentException("Operation cannot be null");
+        if (message.getOperation() == null || message.getOperation().isBlank()) {
+            throw new IllegalArgumentException("Operation cannot be null or blank");
         }
 
-        String operation = message.getOperation().toUpperCase();
+        if (message.getTable() == null || message.getTable().isBlank()) {
+            throw new IllegalArgumentException("Table name cannot be null or blank");
+        }
+
+        String operation = message.getOperation().toUpperCase().trim();
 
         return switch (operation) {
 
@@ -107,13 +149,13 @@ public class SqlReplayService {
 
             default ->
                     throw new IllegalArgumentException(
-                            "Unsupported operation: " + operation
+                            "Unsupported operation: '" + operation
+                                    + "'. Expected INSERT, UPDATE, or DELETE."
                     );
         };
     }
 
     private String buildInsertSql(ShadowBaseMessage message) {
-
         return "INSERT INTO "
                 + message.getTable()
                 + " VALUES ("
@@ -122,7 +164,6 @@ public class SqlReplayService {
     }
 
     private String buildUpdateSql(ShadowBaseMessage message) {
-
         return "UPDATE "
                 + message.getTable()
                 + " SET "
@@ -133,7 +174,6 @@ public class SqlReplayService {
     }
 
     private String buildDeleteSql(ShadowBaseMessage message) {
-
         return "DELETE FROM "
                 + message.getTable()
                 + " WHERE id = "
@@ -141,6 +181,13 @@ public class SqlReplayService {
                 + ";";
     }
 
+    /**
+     * Reads an environment variable, returning {@code defaultValue} when unset or blank.
+     *
+     * @param variableName the environment variable name
+     * @param defaultValue the fallback value
+     * @return the resolved value
+     */
     private String getEnvironmentVariable(
             String variableName,
             String defaultValue
@@ -155,10 +202,16 @@ public class SqlReplayService {
         return value;
     }
 
+    /** Prints the current replay metrics to stdout. */
     public void printMetrics() {
         metrics.printMetrics();
     }
 
+    /**
+     * Returns the internal metrics tracker for this service instance.
+     *
+     * @return the {@link ReplayMetrics} object
+     */
     public ReplayMetrics getMetrics() {
         return metrics;
     }
