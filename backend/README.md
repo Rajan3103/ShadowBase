@@ -100,6 +100,12 @@ $env:DB_PASSWORD = "my-password"
 
 Errors return `{ timestamp, status, error, message }`.
 
+### Health check
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/health` | Returns `{ status: "UP" }` (used by frontend status indicator and liveness checks) |
+
 ### Sandboxes and containers
 
 | Method | Endpoint | Description |
