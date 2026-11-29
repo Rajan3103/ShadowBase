@@ -66,6 +66,7 @@ $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.x.x-hotspot"   # your
    ```
 
 The API runs at **http://localhost:8080**.
+Swagger UI is available at **http://localhost:8080/swagger-ui.html**.
 
 **Without a local MySQL:** `.\mvnw.cmd spring-boot:test-run` starts the app with `TestBackendApplication`, which uses a throw-away MySQL 8.4 container from Testcontainers (Docker must be running). Its data is lost when you stop the app.
 
@@ -229,7 +230,7 @@ backend/
 
 ## Known limitations
 
-- **Security is not configured.** Spring Security is on the classpath without a configuration, so Spring Boot protects every endpoint with its default login (user `user`, password printed in the log at startup). The frontend sends no credentials, so its requests are rejected (the sidebar shows *Offline*) until a security configuration allows `/api/**`.
+- **Security is configured** in `SecurityConfig` to permit `/swagger-ui/**`, `/v3/api-docs/**`, and `/api/**` without authentication.
 - **Tables are not created automatically.** `ddl-auto=none` and there is no schema script, so the metadata tables must exist before the backend can store data. The entities map to: `users`, `sandbox`, `containers`, `data_source`, `schema_imports`, `seed_jobs`, `seed_table_progress`.
 - **Multi-statement scripts** run with one JDBC `execute()` call and are not wrapped in a transaction. MySQL needs `allowMultiQueries=true` for several statements.
 - Metrics, replay errors and column usage are **in memory** only.
