@@ -1,3 +1,5 @@
+[![CI](https://github.com/Rajan3103/ShadowBase/actions/workflows/ci.yml/badge.svg)](https://github.com/Rajan3103/ShadowBase/actions/workflows/ci.yml)
+
 # ShadowBase 🛡️
 ### Zero-Downtime Schema Migration Sandbox
 
