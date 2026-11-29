@@ -17,30 +17,57 @@ import java.time.format.DateTimeFormatter;
  *   <li>Log the received {@link ShadowBaseMessage} with a wall-clock timestamp.</li>
  *   <li>Delegate SQL replay to {@link SqlReplayService}.</li>
  *   <li>Forward the replay result as metrics to the Spring Boot backend via HTTP.</li>
+ *   <li>Report per-column usage statistics to the backend via
+ *       {@code POST /api/analysis/column-usage/batch}.</li>
  * </ol>
+ * <p>
+ * The backend base URL is resolved from the {@code BACKEND_URL} environment variable,
+ * defaulting to {@code http://localhost:8080} for local development.
  *
  * @author Rohan
  */
 public class MessageProcessingService {
 
     private final SqlReplayService sqlReplayService;
-
     private final HttpClient httpClient;
+    private final ColumnUsageReporter columnUsageReporter;
 
-    private static final String METRICS_URL =
-            "http://localhost:8080/api/metrics/record";
+    private final String metricsUrl;
 
     private static final DateTimeFormatter TIMESTAMP_FMT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     public MessageProcessingService() {
-        sqlReplayService = new SqlReplayService();
-        httpClient = HttpClient.newHttpClient();
+        String backendUrl = resolveEnv("BACKEND_URL", "http://localhost:8080");
+
+        this.sqlReplayService = new SqlReplayService();
+        this.httpClient = HttpClient.newHttpClient();
+        this.metricsUrl = backendUrl + "/api/metrics/record";
+        this.columnUsageReporter = new ColumnUsageReporter(httpClient, backendUrl);
+    }
+
+    /**
+     * Constructor used in tests to inject dependencies.
+     *
+     * @param sqlReplayService    the SQL replay service
+     * @param httpClient          shared HTTP client
+     * @param columnUsageReporter the column-usage reporter
+     * @param backendUrl          backend base URL
+     */
+    MessageProcessingService(
+            SqlReplayService sqlReplayService,
+            HttpClient httpClient,
+            ColumnUsageReporter columnUsageReporter,
+            String backendUrl) {
+        this.sqlReplayService = sqlReplayService;
+        this.httpClient = httpClient;
+        this.columnUsageReporter = columnUsageReporter;
+        this.metricsUrl = backendUrl + "/api/metrics/record";
     }
 
     /**
      * Processes a single {@link ShadowBaseMessage} end-to-end:
-     * logs it, replays the SQL, and reports the outcome to the backend.
+     * logs it, replays the SQL, reports metrics, and reports column usage.
      *
      * @param message the CDC event consumed from Kafka
      */
@@ -58,7 +85,11 @@ public class MessageProcessingService {
 
         ReplayResult result = sqlReplayService.replay(message);
 
+        // 1. Send replay metrics to the backend
         sendMetricsToBackend(message, result);
+
+        // 2. Send column-usage statistics to the backend
+        columnUsageReporter.report(message);
     }
 
     /**
@@ -95,7 +126,7 @@ public class MessageProcessingService {
         try {
 
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(METRICS_URL))
+                    .uri(URI.create(metricsUrl))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json))
                     .build();
@@ -137,5 +168,14 @@ public class MessageProcessingService {
                 .replace("\"", "\\\"")
                 .replace("\n", "\\n")
                 .replace("\r", "\\r");
+    }
+
+    // -------------------------------------------------------------------------
+    // Helper
+    // -------------------------------------------------------------------------
+
+    private static String resolveEnv(String name, String defaultValue) {
+        String value = System.getenv(name);
+        return (value != null && !value.isBlank()) ? value : defaultValue;
     }
 }
