@@ -83,6 +83,9 @@ npm run dev      # start the dev server at http://localhost:5173
 | `npm run build` | Production build into `dist/` |
 | `npm run preview` | Serve the `dist/` build locally |
 | `npm run lint` | Check the code with oxlint |
+| `npm test` | Run the automated tests once (see [Testing](#testing)) |
+| `npm run test:watch` | Re-run the tests while you edit |
+| `npm run test:coverage` | Run the tests and show code coverage |
 
 > After changing `vite.config.js` (for example the proxies), stop and restart `npm run dev`.
 
@@ -134,17 +137,50 @@ The dashboard has its own setting: **Settings → Dashboard data source**.
 
 ## Testing
 
-There are no automated UI tests yet. Before opening a pull request:
+Automated tests use **[Vitest](https://vitest.dev)** (the test runner) with **jsdom** (a fake browser inside Node) and **React Testing Library** (renders components and finds things on screen the way a user would: by role, label or text).
+
+```powershell
+npm test                # run every test once (this is what CI runs)
+npm run test:watch      # keep running; re-runs the tests for files you change
+npm run test:coverage   # run once and show how much code the tests cover
+```
+
+`test:coverage` prints a table in the terminal and writes a web page to `coverage/index.html` (the `coverage/` folder is not committed).
+
+**Where the tests live**
+
+| Folder | What is tested |
+|---|---|
+| `src/services/__tests__/` | `migrationRisk`, `scripts`, `metrics`, `api` (mock mode) |
+| `src/components/__tests__/` | `ResultsTable`, `ErrorConsole`, `ErrorBoundary`, `ShortcutsHelp` |
+| `src/pages/__tests__/` | `NotFoundPage`, `SettingsPage`, `OverviewPage` |
+| `src/test/setup.js` | Runs before every test file (see below) |
+| `src/test/utils.jsx` | `renderWithProviders(ui, { route })`: renders inside a `MemoryRouter` and the `ToastProvider` |
+
+A test file is any file named `*.test.js` or `*.test.jsx`.
+
+**What `setup.js` does**
+
+- Before each test: clears `localStorage` and turns mock mode on, so no test needs the backend and no test depends on another.
+- After each test: removes what was rendered and switches back to real timers.
+- Adds `window.matchMedia` and `navigator.clipboard.writeText`, which jsdom doesn't have.
+- **Monaco** is replaced by a plain `<textarea data-testid="monaco">`. Typing in it calls `onChange`, and `onMount` gets a small fake editor. The real editor needs a real browser and downloads its code from a CDN.
+- **Recharts** stays real, except `ResponsiveContainer`, which gives charts a fixed 800 × 400 size. jsdom has no layout, so it would otherwise measure 0 × 0 and draw nothing.
+
+**Before opening a pull request**
 
 ```powershell
 npm run lint     # should report no new warnings
+npm test         # all tests must pass
 npm run build    # must finish with "built in ..."
 ```
 
-Then check the app by hand with `npm run dev`:
+GitHub Actions runs the same three commands on every push (see `.github/workflows/ci.yml` and the CI badge in the root README).
+
+Things the tests don't cover yet should still be checked by hand with `npm run dev`:
 
 1. **Mock mode** (default): every page loads; Check Risk on `ALTER TABLE customers DROP COLUMN email;` shows a CRITICAL finding with a suggested fix; Data Sources → Test all shows "3 of 4 connected"; the Dashboard panels update.
-2. **App-wide**: `/unknown` shows the 404 page; `?` opens the shortcuts help and Esc closes it; actions show toasts; tab titles change per page; at phone width (~375 px) nothing scrolls sideways.
+2. **App-wide**: actions show toasts; tab titles change per page; at phone width (~375 px) nothing scrolls sideways.
 3. **Real backend** (mock data off): the sidebar shows *Online*; queries, risk checks ("Checked by server") and the live dashboard work. With the backend stopped, the app falls back gracefully (Offline, "Checked locally", amber dashboard badge).
 
 ## Folder structure
@@ -180,11 +216,15 @@ frontend/
     │   ├── DashboardPage.jsx     # Pipeline, metrics, chart, column usage, error console
     │   ├── SettingsPage.jsx      # Mock mode, data source, threshold, user settings
     │   └── NotFoundPage.jsx      # 404 page
-    └── services/
-        ├── api.js                # Backend REST calls, each with a mock branch
-        ├── metrics.js            # Live metrics and error streams (mock or polling)
-        ├── migrationRisk.js      # Migration risk check (server, with local fallback)
-        └── scripts.js            # Saved scripts in localStorage
+    ├── services/
+    │   ├── api.js                # Backend REST calls, each with a mock branch
+    │   ├── metrics.js            # Live metrics and error streams (mock or polling)
+    │   ├── migrationRisk.js      # Migration risk check (server, with local fallback)
+    │   ├── scripts.js            # Saved scripts in localStorage
+    │   └── __tests__/            # Service tests (components/ and pages/ have one too)
+    └── test/
+        ├── setup.js              # Runs before every test: storage reset, Monaco/Recharts mocks
+        └── utils.jsx             # renderWithProviders (router + toasts)
 ```
 
 ## Browser storage (localStorage)

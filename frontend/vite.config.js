@@ -22,4 +22,15 @@ export default defineConfig({
       },
     },
   },
+  // Settings for the automated tests ("npm test" runs Vitest, which reads this section).
+  test: {
+    environment: 'jsdom', // a fake browser (document, window, localStorage) inside Node
+    globals: true, // lets tests use describe / it / expect without importing them
+    setupFiles: './src/test/setup.js', // runs before every test file
+    css: false, // tests don't need the styles, so skip CSS (faster)
+    coverage: {
+      reporter: ['text', 'html'], // a table in the terminal + a web page in coverage/
+      include: ['src/services/**', 'src/components/**'], // which files coverage looks at
+    },
+  },
 })

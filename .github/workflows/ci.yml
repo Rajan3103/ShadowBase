@@ -1,0 +1,113 @@
+# ci.yml — GitHub Actions "Continuous Integration" for the whole repository.
+# Every push (any branch) and every pull request to main runs three jobs at the same time:
+#   frontend — lint, tests and build of the React app
+#   backend  — the Spring Boot tests (Maven, Java 25, Testcontainers)
+#   replayer — the replayer's JUnit tests (Maven, Java 25)
+# Results appear in the "Actions" tab on GitHub and as a check on each pull request.
+name: CI
+
+on:
+  push:
+    branches: ['**'] # all branches
+  pull_request:
+    branches: [main]
+
+# If you push again while an older run of the same branch is still going, stop the old one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------- frontend
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend # every "run" step below starts in frontend/
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm # reuse downloaded packages between runs (faster)
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install packages (exactly as in package-lock.json)
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload the built app
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist # upload paths are from the repo root, not working-directory
+
+  # ---------------------------------------------------------------- backend
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven # reuse downloaded Maven libraries between runs
+
+      # Docker is already installed on GitHub's Ubuntu runners, so Testcontainers can
+      # start the MySQL / PostgreSQL test containers. -B = batch mode (cleaner logs).
+      - name: Tests
+        run: mvn -B test
+
+  # ---------------------------------------------------------------- replayer
+  replayer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: replayer
+    # SqlReplayerServiceTest connects to PostgreSQL on localhost:5432 (database "shadowbase",
+    # user/password postgres). This "service container" starts one for the job.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: shadowbase
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        # Wait until PostgreSQL accepts connections before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Tests
+        run: mvn -B test
