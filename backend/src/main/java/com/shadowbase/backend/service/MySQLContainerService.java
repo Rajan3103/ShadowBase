@@ -66,9 +66,10 @@ public class MySQLContainerService {
      * @param containerRepository repository to persist and query container records
      * @param datasourceRepository repository to link source database configurations to the container
      */
+    @org.springframework.beans.factory.annotation.Autowired
     public MySQLContainerService(
             ContainerRepository containerRepository,
-            DatasourceRepository datasourceRepository) {
+            @org.springframework.beans.factory.annotation.Autowired(required = false) DatasourceRepository datasourceRepository) {
         this.containerRepository = containerRepository;
         this.datasourceRepository = datasourceRepository;
     }
