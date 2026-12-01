@@ -2,8 +2,14 @@
 # Every push (any branch) and every pull request to main runs three jobs at the same time:
 #   frontend — lint, tests and build of the React app
 #   backend  — the Spring Boot tests (Maven, Java 25, Testcontainers)
-#   replayer — the replayer's JUnit tests (Maven, Java 25)
+#   replayer — the replayer's JUnit tests (Maven, Java 25, with a PostgreSQL container)
 # Results appear in the "Actions" tab on GitHub and as a check on each pull request.
+#
+# When a Java test fails, you don't need to read the whole log:
+#   - the run's "Summary" page lists each failing test class with its error (see the
+#     "Test summary" steps below)
+#   - the raw test reports can be downloaded as an artifact (backend-test-reports /
+#     replayer-test-reports) at the bottom of the Summary page
 name: CI
 
 on:
@@ -19,17 +25,20 @@ concurrency:
 
 jobs:
   # ---------------------------------------------------------------- frontend
+  # Checks the React app: lint (code style), the Vitest tests, and the production build.
+  # The built app (frontend/dist) is uploaded so it can be downloaded from the run.
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # stop the job if it hangs
     defaults:
       run:
         working-directory: frontend # every "run" step below starts in frontend/
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm # reuse downloaded packages between runs (faster)
@@ -47,6 +56,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Adds one line to the run's Summary page, e.g. "Built app size: 1.6M".
+      - name: Build size summary
+        run: echo "**Built app size (frontend/dist):** $(du -sh dist | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload the built app
         uses: actions/upload-artifact@v4
         with:
@@ -54,35 +67,84 @@ jobs:
           path: frontend/dist # upload paths are from the repo root, not working-directory
 
   # ---------------------------------------------------------------- backend
+  # Runs all backend tests with Maven. Docker is already installed on GitHub's Ubuntu
+  # runners, so the Testcontainers tests (real MySQL / PostgreSQL containers) run here too.
+  # Even if the tests fail, the last two steps still run (if: always()) so you can see why.
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 25 # container tests are slower, so give them more time
     defaults:
       run:
         working-directory: backend
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Java 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
           cache: maven # reuse downloaded Maven libraries between runs
 
-      # Docker is already installed on GitHub's Ubuntu runners, so Testcontainers can
-      # start the MySQL / PostgreSQL test containers. -B = batch mode (cleaner logs).
+      # -B = batch mode (cleaner logs). Maven writes one report per test class to
+      # target/surefire-reports/.
       - name: Tests
         run: mvn -B test
 
+      # Keep the raw reports so anyone can download them from the run page.
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: backend/target/surefire-reports/
+          if-no-files-found: ignore
+
+      # Writes the failing tests to the run's Summary page (readable without opening the log).
+      # set +e: this step must never fail by itself, even if a command in it fails.
+      - name: Test summary
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          REPORTS=target/surefire-reports
+          {
+            echo "## Backend test results"
+            if [ ! -d "$REPORTS" ]; then
+              echo "No test reports – the build failed before tests ran, check the 'Tests' step log"
+            else
+              failed=0
+              for file in "$REPORTS"/*.txt; do
+                [ -e "$file" ] || continue
+                # e.g. "Tests run: 2, Failures: 1, Errors: 0, Skipped: 0, ..."
+                line=$(grep -m1 "Tests run:" "$file")
+                failures=$(echo "$line" | sed -n 's/.*Failures: \([0-9]*\).*/\1/p')
+                errors=$(echo "$line" | sed -n 's/.*Errors: \([0-9]*\).*/\1/p')
+                if [ "${failures:-0}" -gt 0 ] || [ "${errors:-0}" -gt 0 ]; then
+                  failed=$((failed + 1))
+                  echo "### ❌ $(basename "$file" .txt)"
+                  echo "\`$line\`"
+                  echo '```text'
+                  head -n 30 "$file"
+                  echo '```'
+                fi
+              done
+              if [ "$failed" -eq 0 ]; then echo "All tests passed"; fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
   # ---------------------------------------------------------------- replayer
+  # Runs the replayer's tests. SqlReplayerServiceTest needs PostgreSQL on localhost:5432
+  # (database "shadowbase", user/password postgres), so a "service container" starts one.
+  # Like the backend job, it uploads the reports and writes a summary even if tests fail.
   replayer:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: replayer
-    # SqlReplayerServiceTest connects to PostgreSQL on localhost:5432 (database "shadowbase",
-    # user/password postgres). This "service container" starts one for the job.
     services:
       postgres:
         image: postgres:16
@@ -100,10 +162,10 @@ jobs:
           --health-retries 10
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Java 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
@@ -111,3 +173,43 @@ jobs:
 
       - name: Tests
         run: mvn -B test
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: replayer-test-reports
+          path: replayer/target/surefire-reports/
+          if-no-files-found: ignore
+
+      # Same summary as the backend job (see the comments there).
+      - name: Test summary
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          REPORTS=target/surefire-reports
+          {
+            echo "## Replayer test results"
+            if [ ! -d "$REPORTS" ]; then
+              echo "No test reports – the build failed before tests ran, check the 'Tests' step log"
+            else
+              failed=0
+              for file in "$REPORTS"/*.txt; do
+                [ -e "$file" ] || continue
+                line=$(grep -m1 "Tests run:" "$file")
+                failures=$(echo "$line" | sed -n 's/.*Failures: \([0-9]*\).*/\1/p')
+                errors=$(echo "$line" | sed -n 's/.*Errors: \([0-9]*\).*/\1/p')
+                if [ "${failures:-0}" -gt 0 ] || [ "${errors:-0}" -gt 0 ]; then
+                  failed=$((failed + 1))
+                  echo "### ❌ $(basename "$file" .txt)"
+                  echo "\`$line\`"
+                  echo '```text'
+                  head -n 30 "$file"
+                  echo '```'
+                fi
+              done
+              if [ "$failed" -eq 0 ]; then echo "All tests passed"; fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
