@@ -31,6 +31,7 @@ public class MessageProcessingService {
     private final SqlReplayService sqlReplayService;
     private final HttpClient httpClient;
     private final ColumnUsageReporter columnUsageReporter;
+    private final SandboxDiscoveryService sandboxDiscoveryService;
 
     private final String metricsUrl;
 
@@ -44,6 +45,7 @@ public class MessageProcessingService {
         this.httpClient = HttpClient.newHttpClient();
         this.metricsUrl = backendUrl + "/api/metrics/record";
         this.columnUsageReporter = new ColumnUsageReporter(httpClient, backendUrl);
+        this.sandboxDiscoveryService = new SandboxDiscoveryService();
     }
 
     /**
@@ -59,9 +61,19 @@ public class MessageProcessingService {
             HttpClient httpClient,
             ColumnUsageReporter columnUsageReporter,
             String backendUrl) {
+        this(sqlReplayService, httpClient, columnUsageReporter, null, backendUrl);
+    }
+
+    MessageProcessingService(
+            SqlReplayService sqlReplayService,
+            HttpClient httpClient,
+            ColumnUsageReporter columnUsageReporter,
+            SandboxDiscoveryService sandboxDiscoveryService,
+            String backendUrl) {
         this.sqlReplayService = sqlReplayService;
         this.httpClient = httpClient;
         this.columnUsageReporter = columnUsageReporter;
+        this.sandboxDiscoveryService = sandboxDiscoveryService;
         this.metricsUrl = backendUrl + "/api/metrics/record";
     }
 
@@ -72,6 +84,11 @@ public class MessageProcessingService {
      * @param message the CDC event consumed from Kafka
      */
     public void process(ShadowBaseMessage message) {
+
+        if ((message.getSandboxId() == null || message.getSandboxId().isBlank())
+                && sandboxDiscoveryService != null) {
+            sandboxDiscoveryService.discoverActiveSandboxId().ifPresent(message::setSandboxId);
+        }
 
         String timestamp = LocalDateTime.now().format(TIMESTAMP_FMT);
 

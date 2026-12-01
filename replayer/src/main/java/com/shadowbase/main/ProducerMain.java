@@ -2,6 +2,7 @@ package com.shadowbase.main;
 
 import com.shadowbase.kafka.KafkaProducerService;
 import com.shadowbase.model.ShadowBaseMessage;
+import com.shadowbase.service.SandboxDiscoveryService;
 
 import java.util.List;
 
@@ -22,9 +23,16 @@ public class ProducerMain {
         KafkaProducerService producer = new KafkaProducerService();
 
         String envSandboxId = System.getenv("SHADOWBASE_SANDBOX_ID");
-        String sandboxId = (args.length > 0 && !args[0].isBlank())
-                ? args[0]
-                : (envSandboxId != null && !envSandboxId.isBlank() ? envSandboxId : "073a3b7a");
+        String sandboxId;
+        if (args.length > 0 && !args[0].isBlank()) {
+            sandboxId = args[0];
+        } else if (envSandboxId != null && !envSandboxId.isBlank()) {
+            sandboxId = envSandboxId;
+        } else {
+            sandboxId = new SandboxDiscoveryService()
+                    .discoverActiveSandboxId()
+                    .orElse("073a3b7a");
+        }
 
         // Build a realistic sequence of CDC events for the customers table
         List<ShadowBaseMessage> messages = List.of(

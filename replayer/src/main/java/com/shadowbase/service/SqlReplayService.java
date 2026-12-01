@@ -36,6 +36,7 @@ public class SqlReplayService {
     private final String backendUrl;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
+    private final SandboxDiscoveryService sandboxDiscoveryService;
     private final Map<String, DbTarget> sandboxTargetCache = new ConcurrentHashMap<>();
 
     record DbTarget(String jdbcUrl, String username, String password) {}
@@ -46,7 +47,8 @@ public class SqlReplayService {
                 HttpClient.newHttpClient(),
                 getEnvironmentVariable("SHADOWBASE_DB_URL", "jdbc:postgresql://localhost:5432/shadowbase"),
                 getEnvironmentVariable("SHADOWBASE_DB_USER", "postgres"),
-                getEnvironmentVariable("SHADOWBASE_DB_PASSWORD", "postgres")
+                getEnvironmentVariable("SHADOWBASE_DB_PASSWORD", "postgres"),
+                new SandboxDiscoveryService()
         );
     }
 
@@ -56,6 +58,16 @@ public class SqlReplayService {
             String databaseUrl,
             String databaseUser,
             String databasePassword) {
+        this(backendUrl, httpClient, databaseUrl, databaseUser, databasePassword, null);
+    }
+
+    SqlReplayService(
+            String backendUrl,
+            HttpClient httpClient,
+            String databaseUrl,
+            String databaseUser,
+            String databasePassword,
+            SandboxDiscoveryService sandboxDiscoveryService) {
         this.metrics = new ReplayMetrics();
         this.backendUrl = backendUrl;
         this.httpClient = httpClient;
@@ -63,6 +75,7 @@ public class SqlReplayService {
         this.databaseUrl = databaseUrl;
         this.databaseUser = databaseUser;
         this.databasePassword = databasePassword;
+        this.sandboxDiscoveryService = sandboxDiscoveryService;
     }
 
     /**
@@ -217,14 +230,26 @@ public class SqlReplayService {
      * configured environment defaults when {@code sandboxId} is absent or unreachable.
      */
     DbTarget resolveTarget(String sandboxId) {
-        if (sandboxId == null || sandboxId.isBlank()) {
+        String effectiveSandboxId = sandboxId;
+        if ((effectiveSandboxId == null || effectiveSandboxId.isBlank()) && sandboxDiscoveryService != null) {
+            effectiveSandboxId = sandboxDiscoveryService.discoverActiveSandboxId().orElse(null);
+        }
+        if (effectiveSandboxId == null || effectiveSandboxId.isBlank()) {
             return new DbTarget(databaseUrl, databaseUser, databasePassword);
         }
-        return sandboxTargetCache.computeIfAbsent(sandboxId, this::fetchSandboxTarget);
+        DbTarget cached = sandboxTargetCache.get(effectiveSandboxId);
+        if (cached != null) {
+            return cached;
+        }
+        DbTarget resolved = fetchSandboxTarget(effectiveSandboxId);
+        if (resolved != null) {
+            sandboxTargetCache.put(effectiveSandboxId, resolved);
+            return resolved;
+        }
+        return new DbTarget(databaseUrl, databaseUser, databasePassword);
     }
 
     private DbTarget fetchSandboxTarget(String sandboxId) {
-        DbTarget fallback = new DbTarget(databaseUrl, databaseUser, databasePassword);
         try {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(backendUrl + "/api/sandboxes/" + sandboxId + "/containers"))
@@ -235,12 +260,12 @@ public class SqlReplayService {
                     httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                return fallback;
+                return null;
             }
 
             JsonNode containers = objectMapper.readTree(response.body());
             if (!containers.isArray()) {
-                return fallback;
+                return null;
             }
 
             for (JsonNode container : containers) {
@@ -259,7 +284,7 @@ public class SqlReplayService {
             System.out.println("[Replay] Could not resolve sandbox " + sandboxId
                     + " from backend, using default DB: " + e.getMessage());
         }
-        return fallback;
+        return null;
     }
 
     /**
