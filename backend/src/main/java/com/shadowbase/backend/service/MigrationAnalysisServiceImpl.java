@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.shadowbase.backend.dto.MigrationAnalysisRequest;
@@ -29,10 +30,15 @@ public class MigrationAnalysisServiceImpl implements MigrationAnalysisService {
         this(null, null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
+    // Spring must use this constructor (not the no-argument one above, which is for unit tests),
+    // otherwise the heavy-column check and the JSqlParser (AST) analysis are switched off.
+    // Both services always exist as beans (SqlAstAnalysisServiceImpl, ColumnUsageTrackerImpl),
+    // so they are required: a missing one now stops the app at startup instead of silently
+    // disabling the analysis.
+    @Autowired
     public MigrationAnalysisServiceImpl(
-            @org.springframework.beans.factory.annotation.Autowired(required = false) SqlAstAnalysisService sqlAstAnalysisService,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) ColumnUsageTracker columnUsageTracker) {
+            SqlAstAnalysisService sqlAstAnalysisService,
+            ColumnUsageTracker columnUsageTracker) {
         this.sqlAstAnalysisService = sqlAstAnalysisService;
         this.columnUsageTracker = columnUsageTracker;
     }

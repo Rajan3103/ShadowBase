@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,10 @@ public class PostgresContainerService {
      * @param containerRepository repository to persist and query container records
      * @param datasourceRepository repository to link source database configurations to the container
      */
+    // This class has two constructors, so Spring can't guess which one to use and fails with
+    // "No default constructor found". @Autowired tells Spring: always use this one (it gets
+    // both repositories). The one-argument constructor above is kept for unit tests.
+    @Autowired
     public PostgresContainerService(
             ContainerRepository containerRepository,
             DatasourceRepository datasourceRepository) {

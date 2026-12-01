@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.shadowbase.backend.Entity.Container;
@@ -59,13 +60,18 @@ public class SqlQueryServiceImpl implements SqlQueryService {
         this(sandboxRepository, containerRepository, connectionProvider, metricsService, null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
+    // Three constructors exist (the shorter ones are for unit tests), so @Autowired tells Spring
+    // to always use this one. MetricsService and ColumnUsageTracker always exist as beans
+    // (MetricsServiceImpl, ColumnUsageTrackerImpl), so they are plain required parameters:
+    // if one were missing, the app should fail at startup instead of silently skipping
+    // metrics and column-usage tracking.
+    @Autowired
     public SqlQueryServiceImpl(
             SandboxRepository sandboxRepository,
             ContainerRepository containerRepository,
             ContainerConnectionProvider connectionProvider,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) MetricsService metricsService,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) ColumnUsageTracker columnUsageTracker) {
+            MetricsService metricsService,
+            ColumnUsageTracker columnUsageTracker) {
         this.sandboxRepository = sandboxRepository;
         this.containerRepository = containerRepository;
         this.connectionProvider = connectionProvider;
