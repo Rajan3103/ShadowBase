@@ -64,6 +64,7 @@ class CdcEventParserTest {
         assertEquals("INSERT", msg.getOperation());
         assertEquals("customers", msg.getTable());
         assertEquals("42, 'O''Reilly', true", msg.getData());
+        assertEquals(java.util.List.of("id", "name", "active"), msg.getColumns());
     }
 
     @Test

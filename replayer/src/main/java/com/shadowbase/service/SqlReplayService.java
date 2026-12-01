@@ -178,6 +178,14 @@ public class SqlReplayService {
     }
 
     private String buildInsertSql(ShadowBaseMessage message) {
+        if (message.getColumns() != null && !message.getColumns().isEmpty()) {
+            return "INSERT INTO "
+                    + message.getTable()
+                    + " (" + String.join(", ", message.getColumns()) + ")"
+                    + " VALUES ("
+                    + message.getData()
+                    + ");";
+        }
         return "INSERT INTO "
                 + message.getTable()
                 + " VALUES ("

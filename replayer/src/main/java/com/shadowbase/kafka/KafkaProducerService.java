@@ -1,9 +1,12 @@
 package com.shadowbase.kafka;
 
 import java.util.Properties;
+import java.util.concurrent.Future;
 
 import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shadowbase.model.ShadowBaseMessage;
@@ -16,8 +19,9 @@ import com.shadowbase.model.ShadowBaseMessage;
  */
 public class KafkaProducerService {
 
-    private final KafkaProducer<String, String> producer;
+    private final Producer<String, String> producer;
     private final ObjectMapper objectMapper;
+    private final String topic;
 
     /**
      * Initializes Kafka producer client properties and ObjectMapper.
@@ -30,25 +34,39 @@ public class KafkaProducerService {
 
         this.producer = new KafkaProducer<>(properties);
         this.objectMapper = new ObjectMapper();
+        this.topic = KafkaConfig.TOPIC;
+    }
+
+    /**
+     * Constructor used in tests to inject a mock Kafka producer.
+     */
+    KafkaProducerService(Producer<String, String> producer, String topic) {
+        this.producer = producer;
+        this.objectMapper = new ObjectMapper();
+        this.topic = topic;
     }
 
     /**
      * Serializes and publishes a {@link ShadowBaseMessage} to the configured Kafka topic.
      *
      * @param message the structured database event to send
+     * @return a {@link Future} for the send metadata, or {@code null} if {@code message} is null or serialization fails
      */
-    public void sendMessage(ShadowBaseMessage message) {
+    public Future<RecordMetadata> sendMessage(ShadowBaseMessage message) {
+        if (message == null) {
+            return null;
+        }
         try {
             String jsonMessage = objectMapper.writeValueAsString(message);
             ProducerRecord<String, String> record = new ProducerRecord<>(
-                    KafkaConfig.TOPIC,
+                    topic,
                     String.valueOf(message.getId()),
                     jsonMessage
             );
 
-            producer.send(record, (metadata, exception) -> {
+            return producer.send(record, (metadata, exception) -> {
 
-                if (exception == null) {
+                if (exception == null && metadata != null) {
 
                     System.out.println("\n----- Kafka Message Sent -----");
 
@@ -59,7 +77,7 @@ public class KafkaProducerService {
                     System.out.println("Partition  : " + metadata.partition());
                     System.out.println("Offset     : " + metadata.offset());
 
-                } else {
+                } else if (exception != null) {
 
                     System.out.println("Failed to send message");
                     exception.printStackTrace();
@@ -67,6 +85,7 @@ public class KafkaProducerService {
             });
         } catch (Exception e) {
             e.printStackTrace();
+            return null;
         }
     }
 
@@ -74,6 +93,7 @@ public class KafkaProducerService {
      * Flushes buffered records and closes the Kafka producer client.
      */
     public void close() {
+        producer.flush();
         producer.close();
     }
 }

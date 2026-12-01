@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shadowbase.model.ShadowBaseMessage;
 
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
@@ -23,13 +25,19 @@ import java.util.StringJoiner;
 public class CdcEventParser {
 
     private final ObjectMapper objectMapper;
+    private final String defaultSandboxId;
 
     public CdcEventParser() {
-        this(new ObjectMapper());
+        this(new ObjectMapper(), resolveEnv("SHADOWBASE_SANDBOX_ID", null));
     }
 
     public CdcEventParser(ObjectMapper objectMapper) {
+        this(objectMapper, resolveEnv("SHADOWBASE_SANDBOX_ID", null));
+    }
+
+    CdcEventParser(ObjectMapper objectMapper, String defaultSandboxId) {
         this.objectMapper = objectMapper;
+        this.defaultSandboxId = defaultSandboxId;
     }
 
     /**
@@ -58,6 +66,10 @@ public class CdcEventParser {
 
         if (root.has("operation") && root.has("table")) {
             ShadowBaseMessage direct = objectMapper.convertValue(root, ShadowBaseMessage.class);
+            if ((direct.getSandboxId() == null || direct.getSandboxId().isBlank())
+                    && defaultSandboxId != null && !defaultSandboxId.isBlank()) {
+                direct.setSandboxId(defaultSandboxId);
+            }
             return Optional.of(direct);
         }
 
@@ -91,7 +103,20 @@ public class CdcEventParser {
         int id = rowNode.path("id").asInt(0);
         String data = buildSqlData(operation, rowNode);
 
-        return Optional.of(new ShadowBaseMessage(id, operation, table, data));
+        ShadowBaseMessage message = new ShadowBaseMessage(id, operation, table, data, defaultSandboxId);
+        if ("INSERT".equals(operation)) {
+            List<String> columns = new ArrayList<>();
+            rowNode.fieldNames().forEachRemaining(columns::add);
+            if (!columns.isEmpty()) {
+                message.setColumns(columns);
+            }
+        }
+        return Optional.of(message);
+    }
+
+    private static String resolveEnv(String name, String fallback) {
+        String value = System.getenv(name);
+        return (value != null && !value.isBlank()) ? value : fallback;
     }
 
     private static String mapDebeziumOp(String opCode) {

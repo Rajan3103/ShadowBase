@@ -1,5 +1,7 @@
 package com.shadowbase.model;
 
+import java.util.List;
+
 public class ShadowBaseMessage {
 
     private int id;
@@ -7,6 +9,7 @@ public class ShadowBaseMessage {
     private String table;
     private String data;
     private String sandboxId;
+    private List<String> columns;
 
     public ShadowBaseMessage() {
     }
@@ -57,6 +60,10 @@ public class ShadowBaseMessage {
         return sandboxId;
     }
 
+    public List<String> getColumns() {
+        return columns;
+    }
+
     public void setId(int id) {
         this.id = id;
     }
@@ -75,6 +82,10 @@ public class ShadowBaseMessage {
 
     public void setSandboxId(String sandboxId) {
         this.sandboxId = sandboxId;
+    }
+
+    public void setColumns(List<String> columns) {
+        this.columns = columns;
     }
 
     @Override

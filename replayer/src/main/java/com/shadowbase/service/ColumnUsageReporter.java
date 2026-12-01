@@ -92,6 +92,14 @@ public class ColumnUsageReporter {
         switch (op.toUpperCase().trim()) {
 
             case "INSERT" -> {
+                if (message.getColumns() != null && !message.getColumns().isEmpty()) {
+                    for (String col : message.getColumns()) {
+                        if (col != null && !col.isBlank()) {
+                            columns.merge(col.trim(), 1, Integer::sum);
+                        }
+                    }
+                    break;
+                }
                 // data is comma-separated values; we don't know column names but we know count
                 String data = message.getData();
                 if (data != null && !data.isBlank()) {

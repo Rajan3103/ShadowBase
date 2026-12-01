@@ -6,6 +6,7 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -27,7 +28,7 @@ import com.shadowbase.service.MessageProcessingService;
  */
 public class KafkaConsumerService {
 
-    private final KafkaConsumer<String, String> consumer;
+    private final Consumer<String, String> consumer;
     private final CdcEventParser eventParser;
     private final MessageProcessingService processingService;
 
@@ -62,6 +63,18 @@ public class KafkaConsumerService {
     }
 
     /**
+     * Constructor used in tests to inject a mock Kafka consumer and processing pipeline.
+     */
+    KafkaConsumerService(
+            Consumer<String, String> consumer,
+            CdcEventParser eventParser,
+            MessageProcessingService processingService) {
+        this.consumer = consumer;
+        this.eventParser = eventParser;
+        this.processingService = processingService;
+    }
+
+    /**
      * Subscribes to the topic and starts an infinite polling loop to process incoming messages.
      * The loop exits cleanly when {@link #running} is set to {@code false} by the shutdown hook.
      */
@@ -79,25 +92,7 @@ public class KafkaConsumerService {
         try {
             while (running.get()) {
                 ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(1000));
-
-                if (!records.isEmpty()) {
-                    System.out.println("\n[Poll] Received " + records.count() + " record(s)");
-                }
-
-                for (ConsumerRecord<String, String> record : records) {
-                    try {
-                        ShadowBaseMessage message = eventParser.parse(record.value()).orElse(null);
-                        if (message == null) {
-                            continue;
-                        }
-                        processingService.process(message);
-                        processedCount.incrementAndGet();
-                    } catch (Exception e) {
-                        System.out.println("[ERROR] Failed to process Kafka record at offset "
-                                + record.offset() + " : " + e.getMessage());
-                        e.printStackTrace();
-                    }
-                }
+                processRecords(records);
             }
         } catch (org.apache.kafka.common.errors.WakeupException e) {
             // Expected when consumer.wakeup() is called from shutdown hook
@@ -106,6 +101,32 @@ public class KafkaConsumerService {
             }
         } finally {
             close();
+        }
+    }
+
+    /**
+     * Processes a batch of polled Kafka records.
+     *
+     * @param records polled records batch
+     */
+    void processRecords(ConsumerRecords<String, String> records) {
+        if (!records.isEmpty()) {
+            System.out.println("\n[Poll] Received " + records.count() + " record(s)");
+        }
+
+        for (ConsumerRecord<String, String> record : records) {
+            try {
+                ShadowBaseMessage message = eventParser.parse(record.value()).orElse(null);
+                if (message == null) {
+                    continue;
+                }
+                processingService.process(message);
+                processedCount.incrementAndGet();
+            } catch (Exception e) {
+                System.out.println("[ERROR] Failed to process Kafka record at offset "
+                        + record.offset() + " : " + e.getMessage());
+                e.printStackTrace();
+            }
         }
     }
 
