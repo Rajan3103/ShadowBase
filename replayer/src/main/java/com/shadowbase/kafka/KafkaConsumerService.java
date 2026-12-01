@@ -1,7 +1,7 @@
 package com.shadowbase.kafka;
 
 import java.time.Duration;
-import java.util.Collections;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -10,8 +10,8 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shadowbase.model.ShadowBaseMessage;
+import com.shadowbase.service.CdcEventParser;
 import com.shadowbase.service.MessageProcessingService;
 
 /**
@@ -28,7 +28,7 @@ import com.shadowbase.service.MessageProcessingService;
 public class KafkaConsumerService {
 
     private final KafkaConsumer<String, String> consumer;
-    private final ObjectMapper objectMapper;
+    private final CdcEventParser eventParser;
     private final MessageProcessingService processingService;
 
     /** Flag used by the shutdown hook to break the polling loop. */
@@ -50,7 +50,7 @@ public class KafkaConsumerService {
         properties.put("auto.offset.reset", "earliest");
 
         this.consumer = new KafkaConsumer<>(properties);
-        this.objectMapper = new ObjectMapper();
+        this.eventParser = new CdcEventParser();
         this.processingService = new MessageProcessingService();
 
         // Graceful shutdown: stop polling loop on JVM exit
@@ -66,10 +66,11 @@ public class KafkaConsumerService {
      * The loop exits cleanly when {@link #running} is set to {@code false} by the shutdown hook.
      */
     public void start() {
-        consumer.subscribe(Collections.singletonList(KafkaConfig.TOPIC));
+        List<String> topics = KafkaConfig.getTopics();
+        consumer.subscribe(topics);
 
         System.out.println("===== ShadowBase Kafka Consumer Started =====");
-        System.out.println("Topic     : " + KafkaConfig.TOPIC);
+        System.out.println("Topics    : " + topics);
         System.out.println("Group ID  : " + KafkaConfig.GROUP_ID);
         System.out.println("Brokers   : " + KafkaConfig.BOOTSTRAP_SERVERS);
         System.out.println("Polling for messages... (Ctrl+C to stop gracefully)");
@@ -85,10 +86,10 @@ public class KafkaConsumerService {
 
                 for (ConsumerRecord<String, String> record : records) {
                     try {
-                        ShadowBaseMessage message = objectMapper.readValue(
-                                record.value(),
-                                ShadowBaseMessage.class
-                        );
+                        ShadowBaseMessage message = eventParser.parse(record.value()).orElse(null);
+                        if (message == null) {
+                            continue;
+                        }
                         processingService.process(message);
                         processedCount.incrementAndGet();
                     } catch (Exception e) {

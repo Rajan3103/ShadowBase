@@ -1,11 +1,15 @@
 package com.shadowbase.service;
 
 import com.shadowbase.model.ShadowBaseMessage;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -95,5 +99,36 @@ class ColumnUsageReporterTest {
 
         ShadowBaseMessage msg = new ShadowBaseMessage(5, "DELETE", "orders", "");
         assertDoesNotThrow(() -> reporter.report(msg));
+    }
+
+    @Test
+    void shouldPostRecordColumnUsageRequestToBackendEndpoint() throws IOException {
+        List<String> capturedPaths = new ArrayList<>();
+        List<String> capturedBodies = new ArrayList<>();
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/analysis/column-usage", exchange -> {
+            capturedPaths.add(exchange.getRequestURI().getPath());
+            capturedBodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            exchange.sendResponseHeaders(200, 0);
+            exchange.close();
+        });
+        server.start();
+
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            ColumnUsageReporter reporter = new ColumnUsageReporter(HttpClient.newHttpClient(), baseUrl);
+
+            ShadowBaseMessage msg = new ShadowBaseMessage(
+                    1, "UPDATE", "customers", "email = 'a@b.com'");
+            reporter.report(msg);
+
+            assertEquals(2, capturedPaths.size());
+            assertTrue(capturedPaths.stream().allMatch("/api/analysis/column-usage"::equals));
+            assertTrue(capturedBodies.contains("{\"table\":\"customers\",\"column\":\"email\",\"count\":1}"));
+            assertTrue(capturedBodies.contains("{\"table\":\"customers\",\"column\":\"id\",\"count\":1}"));
+        } finally {
+            server.stop(0);
+        }
     }
 }

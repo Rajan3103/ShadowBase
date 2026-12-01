@@ -102,6 +102,13 @@ public class MessageProcessingService {
             ShadowBaseMessage message,
             ReplayResult result) {
 
+        String sqlState = "";
+        if (!result.isSuccess()) {
+            sqlState = (result.getSqlState() != null && !result.getSqlState().isBlank())
+                    ? result.getSqlState()
+                    : "REPLAY_ERROR";
+        }
+
         String json = String.format(
                 """
                 {
@@ -115,7 +122,7 @@ public class MessageProcessingService {
                 result.isSuccess(),
                 escapeJson(message.getTable()),
                 escapeJson(message.getOperation()),
-                result.isSuccess() ? "" : "REPLAY_ERROR",
+                escapeJson(sqlState),
                 escapeJson(
                         result.isSuccess()
                                 ? "Replay successful"

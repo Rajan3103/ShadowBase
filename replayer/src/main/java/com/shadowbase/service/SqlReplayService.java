@@ -1,11 +1,19 @@
 package com.shadowbase.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shadowbase.model.ShadowBaseMessage;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Replays database change events (INSERT / UPDATE / DELETE) captured from Kafka
@@ -25,25 +33,36 @@ public class SqlReplayService {
     private final String databaseUrl;
     private final String databaseUser;
     private final String databasePassword;
+    private final String backendUrl;
+    private final HttpClient httpClient;
+    private final ObjectMapper objectMapper;
+    private final Map<String, DbTarget> sandboxTargetCache = new ConcurrentHashMap<>();
+
+    record DbTarget(String jdbcUrl, String username, String password) {}
 
     public SqlReplayService() {
+        this(
+                getEnvironmentVariable("BACKEND_URL", "http://localhost:8080"),
+                HttpClient.newHttpClient(),
+                getEnvironmentVariable("SHADOWBASE_DB_URL", "jdbc:postgresql://localhost:5432/shadowbase"),
+                getEnvironmentVariable("SHADOWBASE_DB_USER", "postgres"),
+                getEnvironmentVariable("SHADOWBASE_DB_PASSWORD", "postgres")
+        );
+    }
 
+    SqlReplayService(
+            String backendUrl,
+            HttpClient httpClient,
+            String databaseUrl,
+            String databaseUser,
+            String databasePassword) {
         this.metrics = new ReplayMetrics();
-
-        this.databaseUrl = getEnvironmentVariable(
-                "SHADOWBASE_DB_URL",
-                "jdbc:postgresql://localhost:5432/shadowbase"
-        );
-
-        this.databaseUser = getEnvironmentVariable(
-                "SHADOWBASE_DB_USER",
-                "postgres"
-        );
-
-        this.databasePassword = getEnvironmentVariable(
-                "SHADOWBASE_DB_PASSWORD",
-                "postgres"
-        );
+        this.backendUrl = backendUrl;
+        this.httpClient = httpClient;
+        this.objectMapper = new ObjectMapper();
+        this.databaseUrl = databaseUrl;
+        this.databaseUser = databaseUser;
+        this.databasePassword = databasePassword;
     }
 
     /**
@@ -74,11 +93,13 @@ public class SqlReplayService {
         System.out.println("Table     : " + message.getTable());
         System.out.println("Executing : " + sql);
 
+        DbTarget target = resolveTarget(message.getSandboxId());
+
         try (
                 Connection connection = DriverManager.getConnection(
-                        databaseUrl,
-                        databaseUser,
-                        databasePassword
+                        target.jdbcUrl(),
+                        target.username(),
+                        target.password()
                 );
 
                 Statement statement = connection.createStatement()
@@ -106,7 +127,8 @@ public class SqlReplayService {
 
             ReplayResult result = ReplayResult.failure(
                     sql,
-                    exception.getMessage()
+                    exception.getMessage(),
+                    exception.getSQLState()
             );
 
             printMetrics();
@@ -182,13 +204,64 @@ public class SqlReplayService {
     }
 
     /**
+     * Resolves the target JDBC connection for a given {@code sandboxId} by querying
+     * {@code GET /api/sandboxes/{id}/containers} on the backend, falling back to
+     * configured environment defaults when {@code sandboxId} is absent or unreachable.
+     */
+    DbTarget resolveTarget(String sandboxId) {
+        if (sandboxId == null || sandboxId.isBlank()) {
+            return new DbTarget(databaseUrl, databaseUser, databasePassword);
+        }
+        return sandboxTargetCache.computeIfAbsent(sandboxId, this::fetchSandboxTarget);
+    }
+
+    private DbTarget fetchSandboxTarget(String sandboxId) {
+        DbTarget fallback = new DbTarget(databaseUrl, databaseUser, databasePassword);
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(backendUrl + "/api/sandboxes/" + sandboxId + "/containers"))
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response =
+                    httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return fallback;
+            }
+
+            JsonNode containers = objectMapper.readTree(response.body());
+            if (!containers.isArray()) {
+                return fallback;
+            }
+
+            for (JsonNode container : containers) {
+                String jdbcUrl = container.path("jdbcUrl").asText("");
+                String status = container.path("status").asText("");
+                if (!jdbcUrl.isBlank() && ("RUNNING".equalsIgnoreCase(status) || status.isBlank())) {
+                    String user = container.path("username").asText("");
+                    return new DbTarget(
+                            jdbcUrl,
+                            user.isBlank() ? databaseUser : user,
+                            databasePassword
+                    );
+                }
+            }
+        } catch (Exception e) {
+            System.out.println("[Replay] Could not resolve sandbox " + sandboxId
+                    + " from backend, using default DB: " + e.getMessage());
+        }
+        return fallback;
+    }
+
+    /**
      * Reads an environment variable, returning {@code defaultValue} when unset or blank.
      *
      * @param variableName the environment variable name
      * @param defaultValue the fallback value
      * @return the resolved value
      */
-    private String getEnvironmentVariable(
+    private static String getEnvironmentVariable(
             String variableName,
             String defaultValue
     ) {

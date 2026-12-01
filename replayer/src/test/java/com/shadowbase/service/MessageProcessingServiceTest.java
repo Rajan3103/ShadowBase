@@ -175,4 +175,53 @@ class MessageProcessingServiceTest {
         assertDoesNotThrow(() -> service.process(message));
         assertTrue(columnUsageCalled.get());
     }
+
+    @Test
+    void shouldForwardActualSqlStateWhenProvidedByReplayResult() throws IOException {
+        AtomicReference<String> capturedBody = new AtomicReference<>();
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/metrics/record", exchange -> {
+            capturedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            exchange.sendResponseHeaders(200, 0);
+            exchange.close();
+        });
+        server.start();
+
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+
+            SqlReplayService stubReplayService = new SqlReplayService() {
+                @Override
+                public ReplayResult replay(ShadowBaseMessage message) {
+                    return ReplayResult.failure(
+                            "DELETE FROM orders WHERE id = 9;",
+                            "relation \"orders\" does not exist",
+                            "42P01"
+                    );
+                }
+            };
+
+            ColumnUsageReporter stubReporter = new ColumnUsageReporter(HttpClient.newHttpClient(), baseUrl) {
+                @Override
+                public void report(ShadowBaseMessage message) {
+                }
+            };
+
+            MessageProcessingService service = new MessageProcessingService(
+                    stubReplayService,
+                    HttpClient.newHttpClient(),
+                    stubReporter,
+                    baseUrl
+            );
+
+            service.process(new ShadowBaseMessage(9, "DELETE", "orders", ""));
+
+            String body = capturedBody.get();
+            assertNotNull(body);
+            assertTrue(body.contains("\"sqlState\": \"42P01\""));
+        } finally {
+            server.stop(0);
+        }
+    }
 }

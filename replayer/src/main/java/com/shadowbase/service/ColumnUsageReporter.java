@@ -14,9 +14,10 @@ import java.util.regex.Pattern;
 /**
  * Reports column-level usage statistics to the ShadowBase backend after every replayed event.
  * <p>
- * POSTs to {@code POST /api/analysis/column-usage/batch} with a payload of the form:
+ * POSTs to {@code POST /api/analysis/column-usage} with payloads matching
+ * {@code RecordColumnUsageRequest}:
  * <pre>
- *   { "tableName": { "col1": 1, "col2": 1, ... } }
+ *   { "table": "tableName", "column": "col1", "count": 1 }
  * </pre>
  * so that the dashboard and heavy-column warnings are driven by real replay traffic.
  *
@@ -24,7 +25,7 @@ import java.util.regex.Pattern;
  */
 public class ColumnUsageReporter {
 
-    private static final String COLUMN_USAGE_PATH = "/api/analysis/column-usage/batch";
+    private static final String COLUMN_USAGE_PATH = "/api/analysis/column-usage";
 
     /** Matches bare identifiers: word chars and dots (schema.table allowed) */
     private static final Pattern COLUMN_ASSIGNMENT_PATTERN =
@@ -60,8 +61,10 @@ public class ColumnUsageReporter {
             return;
         }
 
-        String json = buildJson(table, columns);
-        postToBackend(json);
+        for (Map.Entry<String, Integer> entry : columns.entrySet()) {
+            String json = buildRecordJson(table, entry.getKey(), entry.getValue());
+            postToBackend(json);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -135,24 +138,13 @@ public class ColumnUsageReporter {
     // -------------------------------------------------------------------------
 
     /**
-     * Builds the batch payload:
-     * <pre>{ "table": { "col1": 1, "col2": 1 } }</pre>
+     * Builds a {@code RecordColumnUsageRequest} JSON payload:
+     * <pre>{ "table": "customers", "column": "email", "count": 1 }</pre>
      */
-    private String buildJson(String table, Map<String, Integer> columns) {
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("{\"").append(escapeJson(table)).append("\":{");
-
-        boolean first = true;
-        for (Map.Entry<String, Integer> entry : columns.entrySet()) {
-            if (!first) sb.append(",");
-            sb.append("\"").append(escapeJson(entry.getKey())).append("\":")
-              .append(entry.getValue());
-            first = false;
-        }
-
-        sb.append("}}");
-        return sb.toString();
+    private String buildRecordJson(String table, String column, int count) {
+        return "{\"table\":\"" + escapeJson(table)
+                + "\",\"column\":\"" + escapeJson(column)
+                + "\",\"count\":" + count + "}";
     }
 
     // -------------------------------------------------------------------------
