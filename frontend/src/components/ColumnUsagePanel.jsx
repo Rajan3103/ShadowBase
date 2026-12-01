@@ -18,6 +18,7 @@ import {
 } from 'recharts'
 import { getColumnUsage, getTrackedTables, resetColumnUsage, getErrorMessage } from '../services/api.js'
 import { getHeavyThreshold } from '../services/migrationRisk.js'
+import { THEME } from '../theme.js' // chart colours (Midnight Indigo)
 
 const REFRESH_INTERVAL_MS = 10000 // reload every 10 seconds
 const DEFAULT_TABLE = 'customers'
@@ -186,31 +187,31 @@ function ColumnUsagePanel() {
           {/* Horizontal bars: one row per column. Taller chart for more columns. */}
           <ResponsiveContainer width="100%" height={Math.max(160, rows.length * 32 + 40)}>
             <BarChart data={rows} layout="vertical" margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="#1f2937" horizontal={false} />
+              <CartesianGrid stroke={THEME.border} horizontal={false} />
               {/* Always show the threshold line, even if every bar is shorter. */}
               <XAxis
                 type="number"
-                stroke="#94a3b8"
+                stroke={THEME.muted}
                 tick={{ fontSize: 11 }}
                 domain={[0, (dataMax) => Math.max(dataMax, threshold)]}
               />
-              <YAxis type="category" dataKey="column" stroke="#94a3b8" tick={{ fontSize: 11 }} width={100} />
+              <YAxis type="category" dataKey="column" stroke={THEME.muted} tick={{ fontSize: 11 }} width={100} />
               <Tooltip
-                contentStyle={{ background: '#111827', border: '1px solid #334155' }}
-                labelStyle={{ color: '#e2e8f0' }}
-                cursor={{ fill: '#1e293b' }}
+                contentStyle={{ background: THEME.panel, border: `1px solid ${THEME.borderStrong}` }}
+                labelStyle={{ color: THEME.text }}
+                cursor={{ fill: THEME.panel2 }}
                 formatter={(value) => [`${value} queries`, 'Usage']}
               />
               <ReferenceLine
                 x={threshold}
-                stroke="#ef4444"
+                stroke={THEME.danger}
                 strokeDasharray="6 4"
-                label={{ value: `${threshold}`, fill: '#ef4444', fontSize: 11, position: 'top' }}
+                label={{ value: `${threshold}`, fill: THEME.danger, fontSize: 11, position: 'top' }}
               />
               <Bar dataKey="count" isAnimationActive={false}>
                 {/* Red at or above the threshold, accent colour below it. */}
                 {rows.map((row) => (
-                  <Cell key={row.column} fill={row.count >= threshold ? '#ef4444' : '#1f8a8a'} />
+                  <Cell key={row.column} fill={row.count >= threshold ? THEME.danger : THEME.accent} />
                 ))}
               </Bar>
             </BarChart>

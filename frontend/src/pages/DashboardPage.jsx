@@ -25,6 +25,7 @@ import PipelineStatus from '../components/PipelineStatus.jsx'
 import { CURRENT_SANDBOX_KEY, resetMetrics, getErrorMessage } from '../services/api.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
+import { THEME } from '../theme.js' // chart colours (Midnight Indigo)
 
 const MAX_POINTS = 30 // how many updates the chart keeps
 const BREAKING_THRESHOLD = 5 // error rate (%) shown as the dashed line
@@ -252,30 +253,30 @@ function DashboardPage() {
           // ResponsiveContainer makes the chart fill the panel's width.
           <ResponsiveContainer width="100%" height={300}>
             <LineChart data={history} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="#1f2937" />
-              <XAxis dataKey="time" stroke="#94a3b8" tick={{ fontSize: 11 }} minTickGap={20} />
+              <CartesianGrid stroke={THEME.border} />
+              <XAxis dataKey="time" stroke={THEME.muted} tick={{ fontSize: 11 }} minTickGap={20} />
               <YAxis
-                stroke="#94a3b8"
+                stroke={THEME.muted}
                 tick={{ fontSize: 11 }}
                 unit="%"
                 // Always show at least 0–10% so the 5% line is visible.
                 domain={[0, (dataMax) => Math.max(10, Math.ceil(dataMax))]}
               />
               <Tooltip
-                contentStyle={{ background: '#111827', border: '1px solid #334155' }}
-                labelStyle={{ color: '#e2e8f0' }}
+                contentStyle={{ background: THEME.panel, border: `1px solid ${THEME.borderStrong}` }}
+                labelStyle={{ color: THEME.text }}
                 formatter={(value) => [`${value}%`, 'Error rate']}
               />
               <ReferenceLine
                 y={BREAKING_THRESHOLD}
-                stroke="#ef4444"
+                stroke={THEME.danger}
                 strokeDasharray="6 4"
-                label={{ value: `${BREAKING_THRESHOLD}%`, fill: '#ef4444', fontSize: 11, position: 'insideTopRight' }}
+                label={{ value: `${BREAKING_THRESHOLD}%`, fill: THEME.danger, fontSize: 11, position: 'insideTopRight' }}
               />
               <Line
                 type="monotone"
                 dataKey="errorRate"
-                stroke="#1f8a8a"
+                stroke={THEME.accent}
                 strokeWidth={2}
                 dot={false}
                 isAnimationActive={false}

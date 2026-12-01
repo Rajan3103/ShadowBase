@@ -229,7 +229,7 @@ function SettingsPage() {
       </div>
 
       {/* Create new user account form */}
-      <form onSubmit={handleCreateUser} style={{ marginTop: '16px', borderTop: '1px solid #334155', paddingTop: '16px' }}>
+      <form onSubmit={handleCreateUser} style={{ marginTop: '16px', borderTop: '1px solid var(--border-strong)', paddingTop: '16px' }}>
         <label className="settings-field">
           Create New User Account
           <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>

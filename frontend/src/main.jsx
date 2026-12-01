@@ -6,6 +6,7 @@ import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import App from './App.jsx'
 import ToastProvider from './components/ToastProvider.jsx'
+import AuthProvider from './components/AuthProvider.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
@@ -13,7 +14,10 @@ createRoot(document.getElementById('root')).render(
     <BrowserRouter>
       {/* ToastProvider lets every page show pop-up notifications (useToast) */}
       <ToastProvider>
-        <App />
+        {/* AuthProvider remembers who is logged in (useAuth) */}
+        <AuthProvider>
+          <App />
+        </AuthProvider>
       </ToastProvider>
     </BrowserRouter>
   </StrictMode>,

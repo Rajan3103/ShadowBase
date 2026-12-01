@@ -158,7 +158,7 @@ ShadowBase/
 │   │   ├── pages/                    # EditorPage, SandboxesPage, DashboardPage, SettingsPage
 │   │   ├── services/                 # api.js (REST + mock mode), metrics.js (live metrics + errors)
 │   │   ├── App.jsx                   # Layout and routes
-│   │   └── index.css                 # All styles (dark theme)
+│   │   └── index.css                 # All styles (Midnight Indigo theme)
 │   ├── vite.config.js                # Dev server, proxies /api to localhost:8080
 │   └── package.json
 ├── docker/
