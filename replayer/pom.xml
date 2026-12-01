@@ -9,10 +9,11 @@
     <version>1.0-SNAPSHOT</version>
 
     <properties>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
+        <maven.compiler.source>21</maven.compiler.source>
+        <maven.compiler.target>21</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
-    
+
     <dependencies>
         <dependency>
             <groupId>org.apache.kafka</groupId>
@@ -24,7 +25,7 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>2.22.3</version>
+            <version>2.18.3</version>
             <scope>compile</scope>
         </dependency>
 
@@ -58,12 +59,17 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.2</version>
+                <configuration>
+                    <!--
+                      Exclude tests tagged "integration" from the standard CI run.
+                      These tests require a live PostgreSQL database.
+                      To run integration tests locally: mvn -B test -Dgroups=integration
+                    -->
+                    <excludedGroups>integration</excludedGroups>
+                </configuration>
             </plugin>
 
         </plugins>
     </build>
-
-
-
 
 </project>
