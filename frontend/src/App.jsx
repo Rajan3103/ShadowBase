@@ -1,6 +1,8 @@
 // App.jsx — the main layout: Sidebar on the left, the current page on the right.
 // <Routes> decides which page to show based on the URL.
 // It also owns:
+// - the login gate: nobody logged in → the Login page (and back to the page you wanted after
+//   signing in). Admin-only pages are wrapped in <RequireRole roles={['admin']}>.
 // - "focus mode": when on, the .app element gets the "focus-mode" class and CSS hides
 //   the Sidebar. Esc turns it off.
 // - the keyboard shortcuts help: "?" opens it (not while typing). Esc closes the help
@@ -11,15 +13,20 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/Sidebar.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import ShortcutsHelp from './components/ShortcutsHelp.jsx'
-import OverviewPage from './pages/OverviewPage.jsx'
+import RequireRole from './components/RequireRole.jsx'
+import { useAuth } from './components/AuthProvider.jsx'
+import { HOME_PATH } from './services/auth.js'
+import LoginPage from './pages/LoginPage.jsx'
 import EditorPage from './pages/EditorPage.jsx'
 import SandboxesPage from './pages/SandboxesPage.jsx'
 import DataSourcesPage from './pages/DataSourcesPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
+import UsersPage from './pages/UsersPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 
 const FOCUS_KEY = 'shadowbase.focusMode'
+const ADMIN_ONLY = ['admin']
 
 // Reads the saved focus mode (off if missing or storage is blocked).
 function readFocusMode() {
@@ -37,7 +44,8 @@ function isTypingTarget(element) {
   return Boolean(element.closest('input, textarea, select, [contenteditable="true"], .monaco-editor'))
 }
 
-function App() {
+// The app for a logged-in user: Sidebar + pages, focus mode and the shortcuts help.
+function MainLayout() {
   const [focusMode, setFocusMode] = useState(readFocusMode)
   const [showHelp, setShowHelp] = useState(false) // keyboard shortcuts dialog open?
   const location = useLocation() // the current address, e.g. { pathname: '/editor' }
@@ -82,17 +90,44 @@ function App() {
         {/* key = the address: a new page gets a fresh boundary (an old error disappears). */}
         <ErrorBoundary key={location.pathname}>
           <Routes>
-            {/* Visiting "/" sends the user to the Overview page */}
-            <Route path="/" element={<Navigate to="/overview" replace />} />
-            <Route path="/overview" element={<OverviewPage />} />
+            {/* Visiting "/" (or the old /overview address) opens the SQL Editor */}
+            <Route path="/" element={<Navigate to={HOME_PATH} replace />} />
+            <Route path="/overview" element={<Navigate to={HOME_PATH} replace />} />
+
+            {/* Pages for every signed-in user (admin and client) */}
             <Route
               path="/editor"
               element={<EditorPage focusMode={focusMode} onToggleFocusMode={toggleFocusMode} />}
             />
             <Route path="/sandboxes" element={<SandboxesPage />} />
-            <Route path="/datasources" element={<DataSourcesPage />} />
             <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
+
+            {/* Admin-only pages: a client sees an "Admins only" message instead */}
+            <Route
+              path="/datasources"
+              element={
+                <RequireRole roles={ADMIN_ONLY}>
+                  <DataSourcesPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/users"
+              element={
+                <RequireRole roles={ADMIN_ONLY}>
+                  <UsersPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <RequireRole roles={ADMIN_ONLY}>
+                  <SettingsPage />
+                </RequireRole>
+              }
+            />
+
             {/* Any other address: the 404 page */}
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
@@ -101,6 +136,32 @@ function App() {
 
       {showHelp && <ShortcutsHelp onClose={() => setShowHelp(false)} />}
     </div>
+  )
+}
+
+function App() {
+  const { user, signedOut } = useAuth()
+  const location = useLocation()
+
+  return (
+    <Routes>
+      {/* The sign-in page (it sends logged-in users on to the app by itself) */}
+      <Route path="/login" element={<LoginPage />} />
+
+      {/* Everything else needs a login. "state.from" remembers where the user wanted to go,
+          so they return there after signing in — but not after "Log out" (the next person
+          to sign in starts on the home page). */}
+      <Route
+        path="*"
+        element={
+          user ? (
+            <MainLayout />
+          ) : (
+            <Navigate to="/login" replace state={signedOut ? null : { from: location.pathname }} />
+          )
+        }
+      />
+    </Routes>
   )
 }
 

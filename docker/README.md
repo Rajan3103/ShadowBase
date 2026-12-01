@@ -121,7 +121,7 @@ docker exec -it shadowbase-mysql-cdc mysql -uroot -p -e "INSERT INTO shadowbase_
 
 You should see `[PASS] Matching INSERT event found in Kafka.`
 
-In the app, the **Dashboard → CDC pipeline** panel and the **Overview → Live status** card read the same connector status (through the frontend's `/connect` proxy, which forwards to port 8083). With mock data off, they show **RUNNING** in green.
+In the app, the **Dashboard → CDC pipeline** panel reads this connector status (through the frontend's `/connect` proxy, which forwards to port 8083). With mock data off, they show **RUNNING** in green.
 
 ## Stop the services
 

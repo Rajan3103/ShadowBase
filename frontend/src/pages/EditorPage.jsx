@@ -727,7 +727,7 @@ function EditorPage({ focusMode, onToggleFocusMode }) {
               </Link>
             </p>
           ) : !isMockMode() ? (
-            <p className="card-meta" style={{ color: '#d97706' }}>
+            <p className="card-meta" style={{ color: '#f59e0b' }}>
               No sandbox selected.{' '}
               <Link to="/sandboxes">Go to Sandboxes</Link> and click &quot;Use in editor&quot;.
             </p>

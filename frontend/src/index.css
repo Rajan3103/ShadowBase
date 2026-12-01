@@ -1,4 +1,28 @@
-/* index.css — all the styles for the app (dark theme). */
+/* index.css — all the styles for the app. */
+
+/* ---------- Theme: "Midnight Indigo" ----------
+   Every colour of the app lives here. To change the theme, change these values only.
+   (Status colours — green / amber / red — are kept as they are, so "ok / warning / error"
+   look the same in every theme.) Chart colours used in JSX are in src/theme.js. */
+:root {
+  --bg: #0b1020; /* page background */
+  --bg-deep: #080c18; /* code boxes, terminal */
+  --panel: #131a2e; /* sidebar, cards, panels */
+  --panel-2: #182039; /* small buttons, inner boxes */
+  --border: #26304d; /* thin lines, hover background */
+  --border-strong: #323d61; /* input and button borders */
+  --input: #1a2238; /* input fields */
+  --nav-active: #272c5e; /* the open page in the sidebar */
+  --text: #e6e9f5; /* normal text */
+  --text-soft: #c7cce0; /* slightly dimmer text */
+  --muted: #9aa3c0; /* hints, labels */
+  --muted-2: #6b7394; /* very quiet text */
+  --accent: #6366f1; /* indigo: main buttons, highlights */
+  --accent-hover: #818cf8; /* lighter indigo for hover */
+  --accent-text: #a5b4fc; /* indigo text that is easy to read on dark */
+  --accent-bg: #1e1b4b; /* dark indigo background for tags */
+  color-scheme: dark; /* dark scrollbars and form controls */
+}
 
 /* Basic page setup: dark background, light text, no extra margins. */
 * {
@@ -7,8 +31,8 @@
 
 body {
   margin: 0;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--bg);
+  color: var(--text);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   overflow-x: hidden; /* never scroll sideways */
 }
@@ -24,7 +48,7 @@ body {
   width: 220px;
   flex-shrink: 0; /* keep the sidebar at 220px */
   height: 100vh;
-  background: #111827;
+  background: var(--panel);
   padding: 20px 12px;
 }
 
@@ -36,7 +60,7 @@ body {
 .sidebar-subtitle {
   margin: 0 0 24px 8px;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .sidebar-nav {
@@ -49,17 +73,17 @@ body {
   display: block;
   padding: 10px 12px;
   border-radius: 6px;
-  color: #e2e8f0;
+  color: var(--text);
   text-decoration: none;
 }
 
 .nav-link:hover {
-  background: #1f2937;
+  background: var(--border);
 }
 
 /* The link for the page that is currently open. */
 .nav-link.active {
-  background: #1e3a5f;
+  background: var(--nav-active);
 }
 
 /* ---------- Page content (right side) ---------- */
@@ -87,7 +111,7 @@ body {
 }
 
 .run-button {
-  background: #1f8a8a;
+  background: var(--accent);
   color: #ffffff;
   border: none;
   border-radius: 6px;
@@ -116,9 +140,9 @@ body {
 /* Shown before any query has been run. */
 .results-empty {
   padding: 16px;
-  border: 1px dashed #334155;
+  border: 1px dashed var(--border-strong);
   border-radius: 6px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* Red box for query errors. */
@@ -135,14 +159,14 @@ body {
 .results-count {
   margin: 0 0 8px;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* Scrolls the table inside this box if it is too tall or too wide. */
 .results-scroll {
   max-height: 30vh;
   overflow: auto;
-  border: 1px solid #1f2937;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -157,19 +181,19 @@ body {
   padding: 8px 12px;
   text-align: left;
   white-space: nowrap;
-  border-bottom: 1px solid #1f2937;
+  border-bottom: 1px solid var(--border);
 }
 
 /* Header row stays visible while scrolling down. */
 .results-table th {
   position: sticky;
   top: 0;
-  background: #111827;
-  color: #1f8a8a;
+  background: var(--panel);
+  color: var(--accent-text);
 }
 
 .results-table tbody tr:hover {
-  background: #1e293b;
+  background: var(--panel-2);
 }
 
 /* ---------- Settings page ---------- */
@@ -189,7 +213,7 @@ body {
 .settings-checkbox input {
   width: 16px;
   height: 16px;
-  accent-color: #1f8a8a;
+  accent-color: var(--accent);
 }
 
 /* Label above its text box. */
@@ -201,9 +225,9 @@ body {
 
 .text-input {
   padding: 8px 10px;
-  background: #111827;
-  color: #e2e8f0;
-  border: 1px solid #334155;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   font-size: 14px;
   font-family: Consolas, 'Courier New', monospace;
@@ -211,13 +235,13 @@ body {
 
 .text-input:focus {
   outline: none;
-  border-color: #1f8a8a;
+  border-color: var(--accent);
 }
 
 .settings-note {
   margin: 6px 0 0;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* Small green "Saved" message. */
@@ -245,13 +269,13 @@ body {
 /* Info box (e.g. "No user ID is set"). */
 .notice {
   padding: 12px 16px;
-  background: #111827;
-  border: 1px solid #334155;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
 }
 
 .notice a {
-  color: #1f8a8a;
+  color: var(--accent-text);
 }
 
 /* Cards side by side; each at least 420px wide, or one column on narrow screens. */
@@ -265,14 +289,14 @@ body {
 .sandbox-card {
   min-width: 0; /* lets the containers table scroll instead of stretching the card */
   padding: 16px;
-  background: #111827;
-  border: 1px solid #1f2937;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
 }
 
 /* The active sandbox gets a teal border. */
 .sandbox-card.active {
-  border-color: #1f8a8a;
+  border-color: var(--accent);
 }
 
 .card-header {
@@ -297,7 +321,7 @@ body {
 .card-meta {
   margin: 4px 0 12px;
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .card-actions {
@@ -310,7 +334,7 @@ body {
 .card-empty {
   margin: 0;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* Red error box inside a card or under the form. */
@@ -332,29 +356,29 @@ body {
   gap: 8px;
   margin-bottom: 12px;
   padding: 8px 12px;
-  background: #1e293b;
+  background: var(--panel-2);
   border-radius: 6px;
   font-size: 13px;
 }
 
 .sandbox-card code {
   font-size: 12px;
-  color: #cbd5e1;
+  color: var(--text-soft);
 }
 
 /* ---------- Small buttons ---------- */
 .small-button {
   padding: 4px 10px;
-  background: #1e293b;
-  color: #e2e8f0;
-  border: 1px solid #334155;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
   border-radius: 5px;
   font-size: 12px;
   cursor: pointer;
 }
 
 .small-button:hover:not(:disabled) {
-  border-color: #1f8a8a;
+  border-color: var(--accent);
 }
 
 .small-button:disabled {
@@ -393,8 +417,8 @@ body {
 }
 
 .badge-grey {
-  background: #334155;
-  color: #cbd5e1;
+  background: var(--border-strong);
+  color: var(--text-soft);
 }
 
 .badge-red {
@@ -403,7 +427,7 @@ body {
 }
 
 .badge-active {
-  background: #1f8a8a;
+  background: var(--accent);
   color: #ffffff;
 }
 
@@ -441,15 +465,15 @@ body {
 
 .metric-card {
   padding: 16px;
-  background: #111827;
-  border: 1px solid #1f2937;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
 }
 
 .metric-label {
   margin: 0 0 8px;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .metric-value {
@@ -475,16 +499,16 @@ body {
 .chart-panel {
   min-width: 0;
   padding: 16px;
-  background: #111827;
-  border: 1px solid #1f2937;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
 }
 
 /* ---------- Error console (Dashboard) ---------- */
 .error-console {
   margin-top: 16px;
-  background: #0b1120; /* a bit darker than the page, like a terminal */
-  border: 1px solid #1f2937;
+  background: var(--bg-deep); /* a bit darker than the page, like a terminal */
+  border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -496,8 +520,8 @@ body {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  background: #111827;
-  border-bottom: 1px solid #1f2937;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
 }
 
 .console-title {
@@ -518,7 +542,7 @@ body {
 
 .console-count {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* The scrolling log area. */
@@ -532,7 +556,7 @@ body {
 }
 
 .console-empty {
-  color: #64748b;
+  color: var(--muted-2);
 }
 
 /* One error per line; long messages wrap under themselves. */
@@ -542,11 +566,11 @@ body {
 }
 
 .console-line:hover {
-  background: #111827;
+  background: var(--panel);
 }
 
 .console-time {
-  color: #64748b;
+  color: var(--muted-2);
   flex-shrink: 0;
 }
 
@@ -596,7 +620,7 @@ body {
 }
 
 .container-picker label {
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .container-picker select {
@@ -680,15 +704,15 @@ body {
   gap: 16px;
   margin-top: 12px;
   padding: 8px 12px;
-  background: #111827;
-  border: 1px solid #1f2937;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .summary-bar strong {
-  color: #e2e8f0;
+  color: var(--text);
 }
 
 .summary-message {
@@ -698,8 +722,8 @@ body {
 /* ---------- SQL Editor: history list ---------- */
 .history-panel {
   padding: 12px;
-  background: #111827;
-  border: 1px solid #1f2937;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
   max-height: 75vh;
   overflow-y: auto;
@@ -721,14 +745,14 @@ body {
   background: none;
   border: none;
   border-radius: 5px;
-  color: #e2e8f0;
+  color: var(--text);
   font-size: 12px;
   text-align: left;
   cursor: pointer;
 }
 
 .history-item:hover {
-  background: #1e293b;
+  background: var(--panel-2);
 }
 
 /* Green dot = success, red dot = failed. */
@@ -759,7 +783,7 @@ body {
 
 .history-time {
   flex-shrink: 0;
-  color: #64748b;
+  color: var(--muted-2);
 }
 
 /* ---------- Toolbars wrap on small screens (no sideways scrolling) ---------- */
@@ -780,8 +804,8 @@ body {
   gap: 8px 16px;
   margin-bottom: 12px;
   padding: 8px 12px;
-  background: #111827;
-  border: 1px solid #1f2937;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -836,17 +860,17 @@ body {
 .toggle-group {
   display: inline-flex;
   flex-wrap: wrap;
-  border: 1px solid #334155;
+  border: 1px solid var(--border-strong);
   border-radius: 5px;
   overflow: hidden;
 }
 
 .toggle-button {
   padding: 4px 10px;
-  background: #1e293b;
-  color: #e2e8f0;
+  background: var(--panel-2);
+  color: var(--text);
   border: none;
-  border-right: 1px solid #334155;
+  border-right: 1px solid var(--border-strong);
   font-size: 12px;
   cursor: pointer;
 }
@@ -856,14 +880,14 @@ body {
 }
 
 .toggle-button:hover {
-  background: #273449;
+  background: var(--input);
 }
 
 /* The chosen layout (and Focus mode when on) uses the accent colour. */
 .toggle-button.active,
 .small-button.active {
-  background: #1f8a8a;
-  border-color: #1f8a8a;
+  background: var(--accent);
+  border-color: var(--accent);
   color: #ffffff;
 }
 
@@ -921,7 +945,7 @@ body {
   gap: 8px;
   padding: 10px 12px;
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* The small coloured dot. */
@@ -941,7 +965,7 @@ body {
 }
 
 .status-dot.grey {
-  background: #64748b;
+  background: var(--muted-2);
 }
 
 /* In focus mode only the dot would remain (the sidebar itself is hidden there too). */
@@ -984,8 +1008,8 @@ body {
 .risk-panel {
   margin-bottom: 12px;
   padding: 10px 12px;
-  background: #111827;
-  border: 1px solid #1f2937;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -1024,19 +1048,19 @@ body {
   background: none;
   border: none;
   border-radius: 5px;
-  color: #e2e8f0;
+  color: var(--text);
   font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
 
 .risk-item:hover {
-  background: #1e293b;
+  background: var(--panel-2);
 }
 
 .risk-line-number {
   flex-shrink: 0;
-  color: #94a3b8;
+  color: var(--muted);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 12px;
 }
@@ -1072,8 +1096,8 @@ body {
 }
 
 .level-low {
-  background: #334155;
-  color: #cbd5e1;
+  background: var(--border-strong);
+  color: var(--text-soft);
 }
 
 /* "I have reviewed the high-risk changes" tick-box. */
@@ -1133,7 +1157,7 @@ body {
   gap: 10px;
   margin: -4px 0 16px;
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .live-indicator {
@@ -1175,16 +1199,16 @@ body {
   flex-shrink: 0;
   padding: 0 6px;
   background: none;
-  color: #64748b;
-  border: 1px solid #334155;
+  color: var(--muted-2);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   font-size: 11px;
   cursor: pointer;
 }
 
 .copy-button:hover {
-  color: #e2e8f0;
-  border-color: #1f8a8a;
+  color: var(--text);
+  border-color: var(--accent);
 }
 
 /* ---------- SQL Editor: who did the risk check ---------- */
@@ -1210,8 +1234,8 @@ body {
 }
 
 .check-source.local {
-  background: #334155;
-  color: #cbd5e1;
+  background: var(--border-strong);
+  color: var(--text-soft);
   cursor: help; /* the tooltip explains why */
 }
 
@@ -1220,10 +1244,10 @@ body {
   flex-shrink: 0;
   max-width: 100%;
   padding: 1px 6px;
-  background: #0f2e2e;
-  border: 1px solid #1f8a8a;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent);
   border-radius: 4px;
-  color: #5eead4;
+  color: var(--accent-text);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 11px;
   overflow-wrap: anywhere;
@@ -1235,10 +1259,10 @@ body {
   flex-basis: 100%; /* its own row under the message */
   min-width: 0;
   padding: 3px 8px;
-  background: #0b1120;
-  border: 1px solid #1f2937;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
   border-radius: 4px;
-  color: #cbd5e1;
+  color: var(--text-soft);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 12px;
   white-space: nowrap;
@@ -1254,7 +1278,7 @@ body {
 /* ---------- Data Sources page ---------- */
 
 .muted {
-  color: #64748b;
+  color: var(--muted-2);
 }
 
 .test-all-summary {
@@ -1267,7 +1291,7 @@ body {
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid #1f2937;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -1282,17 +1306,17 @@ body {
   padding: 8px 10px;
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid #1f2937;
+  border-bottom: 1px solid var(--border);
 }
 
 .ds-table th {
-  background: #111827;
-  color: #1f8a8a;
+  background: var(--panel);
+  color: var(--accent-text);
   white-space: nowrap;
 }
 
 .ds-table code {
-  color: #cbd5e1;
+  color: var(--text-soft);
   font-size: 12px;
 }
 
@@ -1377,7 +1401,7 @@ body {
   gap: 2px 10px;
   flex-basis: 100%;
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
 
@@ -1390,8 +1414,8 @@ body {
   max-width: 720px;
   margin-top: 24px;
   padding: 16px;
-  background: #111827;
-  border: 1px solid #1f2937;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
 }
 
@@ -1459,7 +1483,7 @@ body {
   width: 160px;
   max-width: 100%;
   height: 8px;
-  background: #1e293b;
+  background: var(--panel-2);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -1478,7 +1502,7 @@ body {
   bottom: 0;
   left: 50%;
   width: 2px;
-  background: #e2e8f0;
+  background: var(--text);
 }
 
 .usage-bar-text {
@@ -1520,19 +1544,19 @@ body {
 .usage-summary {
   margin: 8px 0 0;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .usage-summary strong {
-  color: #e2e8f0;
+  color: var(--text);
 }
 
 /* ---------- Dashboard: CDC pipeline ---------- */
 .pipeline-panel {
   margin-bottom: 16px;
   padding: 12px 16px;
-  background: #111827;
-  border: 1px solid #1f2937;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
 }
 
@@ -1550,7 +1574,7 @@ body {
 
 .pipeline-checked {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* The five stages in a row, with arrows between them. */
@@ -1564,8 +1588,8 @@ body {
   flex: 1 1 0;
   min-width: 0; /* lets long text wrap instead of widening the page */
   padding: 10px;
-  background: #0f172a;
-  border: 1px solid #1f2937;
+  background: var(--bg);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -1583,7 +1607,7 @@ body {
 
 .pipeline-stage-detail {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
 
@@ -1593,7 +1617,7 @@ body {
   flex: 0 0 18px;
   align-self: center;
   height: 2px;
-  background: #334155;
+  background: var(--border-strong);
 }
 
 .pipeline-arrow::after {
@@ -1601,7 +1625,7 @@ body {
   position: absolute;
   right: -2px;
   top: -4px;
-  border-left: 7px solid #334155;
+  border-left: 7px solid var(--border-strong);
   border-top: 5px solid transparent;
   border-bottom: 5px solid transparent;
 }
@@ -1615,17 +1639,17 @@ body {
 .pipeline-hint {
   margin-top: 6px;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .pipeline-hint code {
   display: block;
   margin-top: 4px;
   padding: 4px 6px;
-  background: #0b1120;
-  border: 1px solid #1f2937;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
   border-radius: 4px;
-  color: #cbd5e1;
+  color: var(--text-soft);
   overflow-wrap: anywhere;
   user-select: all; /* one click selects the whole command */
 }
@@ -1646,8 +1670,8 @@ body {
   margin: 6px 0 0;
   padding: 6px;
   overflow: auto;
-  background: #0b1120;
-  border: 1px solid #1f2937;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
   border-radius: 4px;
   color: #fca5a5;
   font-size: 11px;
@@ -1674,7 +1698,7 @@ body {
     bottom: -2px;
     border-left: 5px solid transparent;
     border-right: 5px solid transparent;
-    border-top: 7px solid #334155;
+    border-top: 7px solid var(--border-strong);
     border-bottom: none;
   }
 }
@@ -1688,7 +1712,7 @@ select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
 .text-input:focus-visible {
-  outline: 2px solid #1f8a8a;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -1704,14 +1728,14 @@ summary:focus-visible,
   padding: 0;
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 12px;
   text-decoration: underline;
   cursor: pointer;
 }
 
 .sidebar-shortcuts:hover {
-  color: #e2e8f0;
+  color: var(--text);
 }
 
 /* ---------- Toast notifications (bottom-right) ---------- */
@@ -1734,12 +1758,12 @@ summary:focus-visible,
   align-items: flex-start;
   gap: 10px;
   padding: 10px 12px;
-  background: #111827;
-  border: 1px solid #334155;
-  border-left: 4px solid #1f8a8a;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent);
   border-radius: 6px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-  color: #e2e8f0;
+  color: var(--text);
   font-size: 13px;
   animation: toast-in 0.2s ease-out;
 }
@@ -1753,7 +1777,7 @@ summary:focus-visible,
 }
 
 .toast-info {
-  border-left-color: #1f8a8a;
+  border-left-color: var(--accent);
 }
 
 .toast-message {
@@ -1767,14 +1791,14 @@ summary:focus-visible,
   padding: 0 4px;
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
 
 .toast-close:hover {
-  color: #e2e8f0;
+  color: var(--text);
 }
 
 /* Slide up a little when a toast appears. */
@@ -1799,7 +1823,7 @@ summary:focus-visible,
 .error-boundary {
   max-width: 720px;
   padding: 20px;
-  background: #111827;
+  background: var(--panel);
   border: 1px solid #ef4444;
   border-radius: 8px;
 }
@@ -1814,8 +1838,8 @@ summary:focus-visible,
   margin: 0 0 16px;
   padding: 10px 12px;
   overflow: auto;
-  background: #0b1120;
-  border: 1px solid #1f2937;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
   border-radius: 6px;
   color: #fca5a5;
   font-family: Consolas, 'Courier New', monospace;
@@ -1839,8 +1863,8 @@ summary:focus-visible,
 
 .not-found-path {
   padding: 2px 6px;
-  background: #111827;
-  border: 1px solid #334155;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   overflow-wrap: anywhere;
 }
@@ -1874,8 +1898,8 @@ summary:focus-visible,
   max-height: calc(100vh - 32px);
   overflow-y: auto;
   padding: 16px 20px 20px;
-  background: #111827;
-  border: 1px solid #334155;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
@@ -1898,15 +1922,15 @@ summary:focus-visible,
   background: none;
   border: 1px solid transparent;
   border-radius: 4px;
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 22px;
   line-height: 1;
   cursor: pointer;
 }
 
 .modal-close:hover {
-  color: #e2e8f0;
-  border-color: #334155;
+  color: var(--text);
+  border-color: var(--border-strong);
 }
 
 .shortcut-list {
@@ -1920,7 +1944,7 @@ summary:focus-visible,
   justify-content: space-between;
   gap: 4px 16px;
   padding: 8px 0;
-  border-bottom: 1px solid #1f2937;
+  border-bottom: 1px solid var(--border);
   font-size: 13px;
 }
 
@@ -1934,11 +1958,11 @@ summary:focus-visible,
 
 .shortcut-row dd {
   margin: 0;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .shortcut-mac {
-  color: #64748b;
+  color: var(--muted-2);
   font-size: 12px;
 }
 
@@ -1946,11 +1970,11 @@ kbd {
   display: inline-block;
   min-width: 22px;
   padding: 1px 6px;
-  background: #1e293b;
-  border: 1px solid #334155;
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
   border-radius: 4px;
-  color: #e2e8f0;
+  color: var(--text);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 12px;
   text-align: center;
@@ -1967,19 +1991,19 @@ kbd {
 
 /* Usage bar for a column below the threshold: accent colour instead of red. */
 .usage-bar-row.below .usage-bar-fill {
-  background: #1f8a8a;
+  background: var(--accent);
 }
 
 .usage-bar-row.below .usage-bar-text {
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* The "Suggested fix" box under a finding. */
 .fix-box {
   margin: 4px 8px 8px;
   padding: 8px 10px;
-  background: #0f2e2e;
-  border: 1px solid #1f8a8a;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent);
   border-radius: 6px;
 }
 
@@ -1993,7 +2017,7 @@ kbd {
 
 .fix-box-title {
   margin-right: auto; /* pushes the buttons to the right */
-  color: #5eead4;
+  color: var(--accent-text);
   font-size: 12px;
   font-weight: 700;
 }
@@ -2001,7 +2025,7 @@ kbd {
 /* Monospace, and long lines wrap instead of making the page scroll sideways. */
 .fix-box-text {
   margin: 0;
-  color: #e2e8f0;
+  color: var(--text);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 12px;
   white-space: pre-wrap;
@@ -2013,303 +2037,255 @@ kbd {
   flex-wrap: wrap;
 }
 
-/* ---------- Overview page ---------- */
-.overview {
-  max-width: 1200px;
-}
-
-.overview-header h2 {
-  margin: 0 0 6px;
-}
-
-.overview-header p {
-  margin: 0;
-  color: #94a3b8;
-  font-size: 15px;
-}
-
-.overview-section {
-  margin-top: 28px;
-}
-
-.overview-section h3 {
-  margin: 0 0 12px;
-  font-size: 17px;
-}
-
-/* Section title with extra info (time, count, Reset) on the same line. */
-.overview-section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 12px;
-  margin-bottom: 12px;
-}
-
-.overview-section-head h3 {
-  margin: 0;
-}
-
-.overview-section-head .card-meta {
-  margin: 0;
-}
-
-/* ---- Architecture diagram ---- */
-.arch-panel {
-  padding: 12px;
-  background: #111827;
-  border: 1px solid #1f2937;
-  border-radius: 8px;
-}
-
-/* The SVG fills the panel's width; its viewBox keeps the drawing in proportion. */
-.arch-diagram {
-  display: block;
-  width: 100%;
-  height: auto;
-  /* Colours used by the drawing (change them here to restyle it). */
-  --arch-box: #0f172a;
-  --arch-border: #334155;
-  --arch-accent: #1f8a8a;
-  --arch-text: #e2e8f0;
-  --arch-muted: #94a3b8;
-  --arch-line: #64748b;
-}
-
-.arch-box {
-  fill: var(--arch-box);
-  stroke: var(--arch-border);
-  stroke-width: 2;
-}
-
-.arch-box.highlight {
-  stroke: var(--arch-accent);
-}
-
-.arch-title {
-  fill: var(--arch-text);
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.arch-sub {
-  fill: var(--arch-muted);
-  font-size: 12px;
-}
-
-.arch-line {
-  stroke: var(--arch-line);
-  stroke-width: 2;
-}
-
-.arch-line.dashed {
-  stroke: var(--arch-accent);
-  stroke-dasharray: 6 4;
-}
-
-.arch-arrowhead {
-  fill: var(--arch-line);
-}
-
-.how-steps {
-  margin: 12px 0 0;
-  padding-left: 22px;
-  color: #cbd5e1;
-  font-size: 14px;
-  line-height: 1.7;
-}
-
-/* ---- Card grids: status (4 wide) and modules (3 wide); 2 on medium, 1 on phones ---- */
-.overview-grid {
-  display: grid;
-  gap: 12px;
-}
-
-.status-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.module-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-@media (max-width: 1100px) {
-  .status-grid,
-  .module-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
-  .status-grid,
-  .module-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.overview-card {
-  min-width: 0;
-  padding: 14px;
-  background: #111827;
-  border: 1px solid #1f2937;
-  border-radius: 8px;
-}
-
-/* ---- Status cards ---- */
-.status-card-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.status-card-name {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.status-card-detail {
-  margin: 6px 0 0;
-  font-size: 13px;
-  color: #94a3b8;
-  overflow-wrap: anywhere;
-}
-
-/* ---- Quick start checklist ---- */
-.quickstart-count {
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-/* A button that looks like a link (e.g. "Reset"). */
-.link-button {
-  padding: 0;
-  background: none;
-  border: none;
-  color: #5eead4;
-  font-size: 13px;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.link-button:hover {
-  color: #e2e8f0;
-}
-
-/* The progress bar. */
-.progress {
-  height: 8px;
-  margin-bottom: 12px;
-  background: #1e293b;
-  border-radius: 4px;
+/* ---------- Text only for screen readers (hidden on screen) ---------- */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
-.progress-fill {
-  height: 100%;
-  background: #22c55e;
-  transition: width 0.3s ease;
+/* ---------- Role badges: "admin" (indigo) and "client" (grey) ---------- */
+.role-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
-.quickstart-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: quickstart; /* numbers 1–6, drawn by CSS below */
+.role-badge.admin {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  border: 1px solid var(--accent);
 }
 
-/* One step: number, tick box + text, then the command or Go button. */
-.quickstart-step {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  margin-bottom: 6px;
-  background: #111827;
-  border: 1px solid #1f2937;
-  border-radius: 6px;
-  counter-increment: quickstart;
+.role-badge.client {
+  background: var(--panel-2);
+  color: var(--text-soft);
+  border: 1px solid var(--border-strong);
 }
 
-.quickstart-step::before {
-  content: counter(quickstart);
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #1e293b;
-  color: #94a3b8;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 22px;
-  text-align: center;
-}
-
-.quickstart-step.done::before {
-  background: #14532d;
-  color: #86efac;
-}
-
-.quickstart-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 220px;
-  min-width: 0;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.quickstart-label input {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  accent-color: #22c55e;
-}
-
-/* A finished step's text is greyed and crossed out. */
-.quickstart-step.done .quickstart-label span {
-  color: #64748b;
-  text-decoration: line-through;
-}
-
-.quickstart-command {
+/* ---------- Sidebar: signed-in user + Log out ---------- */
+.sidebar-user {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
 }
 
-.quickstart-command code {
-  padding: 3px 8px;
-  background: #0b1120;
-  border: 1px solid #1f2937;
-  border-radius: 4px;
-  color: #cbd5e1;
+.sidebar-user-email {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis; /* long emails end with "..." */
+  white-space: nowrap;
   font-size: 12px;
-  overflow-wrap: anywhere;
+  color: var(--text-soft);
 }
 
-/* ---- Module cards ---- */
-.module-card {
+.sidebar-logout {
+  margin-left: auto;
+}
+
+/* ---------- Login page ---------- */
+.login-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px 16px;
+  /* a soft indigo glow behind the card */
+  background: radial-gradient(circle at 50% 20%, var(--accent-bg), var(--bg) 60%);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 28px 28px 22px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.login-title {
+  margin: 0;
+  font-size: 26px;
+  text-align: center;
+}
+
+.login-subtitle {
+  margin: 4px 0 20px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* The Admin / Client switch: two halves of one rounded box. */
+.login-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.login-tab {
+  padding: 8px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-tab:hover {
+  color: var(--text);
+}
+
+.login-tab.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.login-hint {
+  min-height: 34px;
+  margin: 10px 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.login-form {
   display: flex;
   flex-direction: column;
+  gap: 12px;
 }
 
-.module-card h4 {
-  margin: 0 0 6px;
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px;
+}
+
+.login-error {
+  margin: 0;
+  padding: 8px 10px;
+  background: #3b1219;
+  border: 1px solid #7f1d1d;
+  border-radius: 6px;
+  color: #fca5a5;
+  font-size: 13px;
+}
+
+.login-demo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 10px 12px;
+  background: var(--bg-deep);
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.login-demo code {
+  color: var(--accent-text);
+}
+
+.login-note {
+  margin: 12px 0 0;
+  color: var(--muted-2);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* ---------- Users page (admin) ---------- */
+.users-page {
+  max-width: 900px;
+}
+
+.users-table-wrap {
+  margin: 16px 0 24px;
+  overflow-x: auto; /* the table scrolls inside its box on phones */
+}
+
+.users-table td {
+  vertical-align: middle;
+}
+
+.users-you {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.users-form {
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.users-form h3 {
+  margin: 0 0 12px;
   font-size: 15px;
 }
 
-.module-card p {
-  flex: 1; /* keeps the Open links lined up at the bottom */
-  margin: 0 0 12px;
-  font-size: 13px;
-  color: #94a3b8;
+.users-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
 }
 
-.module-open {
-  align-self: flex-start;
+.users-form-row .settings-field {
+  flex: 1 1 180px;
+  margin: 0;
+}
+
+.users-form .login-error {
+  margin-top: 12px;
+}
+
+/* ---------- "Admins only" message (a client opened an admin page) ---------- */
+.no-access {
+  max-width: 520px;
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.no-access h2 {
+  margin: 0 0 8px;
+}
+
+.no-access p {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.no-access .small-button {
   text-decoration: none;
 }

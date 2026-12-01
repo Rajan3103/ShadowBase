@@ -7,10 +7,16 @@ It talks to the [backend](../backend/README.md) on port 8080 and to Kafka Connec
 
 ## Features
 
-- **Overview** (start page, `/` opens it)
-  - What ShadowBase does, and an architecture diagram (Production DB → Debezium → Kafka → Replayer → Shadow DB, with React UI ⇄ Spring Boot API) that stacks vertically on phones
-  - Live status cards: Backend, Debezium connector, Active sandbox and Live traffic (tables / columns tracked / heavily queried), refreshed every 15 seconds
-  - Quick start checklist (6 steps, ticks saved in the browser, progress bar) and cards linking to every module
+- **Login with two roles** (every page needs a login; `/` opens the SQL Editor after signing in)
+  - **Admin / Client** tabs on the login page; an account can only sign in on its own tab
+  - Demo accounts: **admin@shadowbase.dev / admin123** and **client@shadowbase.dev / client123** (the **Fill in** button types them for you)
+  - **Admin**: every page. **Client**: SQL Editor, Sandboxes and Dashboard only. A client who opens an admin page by its address sees **Admins only**
+  - After signing in you go back to the page you tried to open; after **Log out** the next person starts on the SQL Editor
+  - The sidebar shows the signed-in email, a role badge and **Log out**
+  - ⚠️ Checked in the browser only (see [Known limitations](#known-limitations))
+- **Users** (admin only)
+  - Every login account with its role and creation date; **Add account** (email, password of 6+ characters, role) and **Delete**
+  - You can't delete yourself or the last admin. Passwords are stored as SHA-256 hashes, never as plain text
 - **SQL Editor**
   - Choose the target container in the active sandbox
   - Run queries (button or **Ctrl+Enter** / **Cmd+Enter**) and see results with a row count, time and message
@@ -28,7 +34,7 @@ It talks to the [backend](../backend/README.md) on port 8080 and to Kafka Connec
   - Add containers and see their status and JDBC URLs
   - Import a schema (`.sql`) and seed data
   - Pick the active sandbox for the editor and dashboard
-- **Data Sources** (DataSource Diagnostics)
+- **Data Sources** (admin only; DataSource Diagnostics)
   - Table of saved database connections with their linked container
   - **Test** one connection or **Test all** ("3 of 4 connected"), with latency (green < 50 ms, amber < 200 ms, red otherwise), database type and message
   - **Link to active container** and **Delete** (with an inline confirm)
@@ -41,12 +47,13 @@ It talks to the [backend](../backend/README.md) on port 8080 and to Kafka Connec
   - **Reset**: in live mode also resets the backend counters and clears the console
   - **Column usage**: bar chart of how many recent queries used each column of a table (red at or above the heavy threshold), refreshed every 10 seconds, with **Reset usage**. Pick the table from a dropdown of tracked tables, or **Custom…** to type any name
   - Live SQL error console with filters and a **Copy** button per line (can be shown or hidden)
-- **Settings**
+- **Settings** (admin only)
   - Turn mock mode on or off
   - Dashboard data source: Mock or Live from backend
   - **Heavily queried threshold (queries)**: default 50; dropping a column used by at least this many recent queries is CRITICAL (used by the risk check and the column usage chart)
   - Choose, enter or create a user ID
 - **Across the app**
+  - **Midnight Indigo theme**: dark navy with indigo accents, including the code editor. All colours are CSS variables at the top of `src/index.css` (chart and editor colours are in `src/theme.js`), so a new theme means changing those two places
   - **Sidebar**: backend status (Online / Offline / Mock mode), checked every 15 seconds, and a **Shortcuts (?)** link
   - **Toast notifications** (bottom-right) for sandbox, script, migration, data source and metrics actions; errors stay longer (7 s)
   - **Error boundary**: if a page crashes, it shows the error with **Try again** and **Go to SQL Editor**, and the rest of the app keeps working
@@ -97,7 +104,7 @@ To use the real backend:
 
 1. Start the Spring Boot backend on **http://localhost:8080** (see [backend/README.md](../backend/README.md)).
 2. Run `npm run dev`. The Vite dev server forwards every request starting with `/api` to `http://localhost:8080` (see `vite.config.js`), so there are no CORS problems.
-   Requests starting with `/connect` go to **Kafka Connect** on `http://localhost:8083`, with `/connect` removed (e.g. `/connect/connectors/shadowbase-mysql-connector/status` → `http://localhost:8083/connectors/shadowbase-mysql-connector/status`). This is used by the CDC pipeline panel and the Overview page.
+   Requests starting with `/connect` go to **Kafka Connect** on `http://localhost:8083`, with `/connect` removed (e.g. `/connect/connectors/shadowbase-mysql-connector/status` → `http://localhost:8083/connectors/shadowbase-mysql-connector/status`). This is used by the CDC pipeline panel on the Dashboard.
 3. Open **Settings**, untick **Use mock data**, and choose or create a user.
 
 ### Dashboard: Mock vs Live
@@ -151,11 +158,11 @@ npm run test:coverage   # run once and show how much code the tests cover
 
 | Folder | What is tested |
 |---|---|
-| `src/services/__tests__/` | `migrationRisk`, `scripts`, `metrics`, `api` (mock mode) |
+| `src/services/__tests__/` | `migrationRisk`, `scripts`, `metrics`, `api` (mock mode), `auth` (login, accounts, page access) |
 | `src/components/__tests__/` | `ResultsTable`, `ErrorConsole`, `ErrorBoundary`, `ShortcutsHelp` |
-| `src/pages/__tests__/` | `NotFoundPage`, `SettingsPage`, `OverviewPage` |
+| `src/pages/__tests__/` | `NotFoundPage`, `SettingsPage`, `LoginPage` (sign-in, role tabs, logout, admin-only pages), `UsersPage` |
 | `src/test/setup.js` | Runs before every test file (see below) |
-| `src/test/utils.jsx` | `renderWithProviders(ui, { route })`: renders inside a `MemoryRouter` and the `ToastProvider` |
+| `src/test/utils.jsx` | `renderWithProviders(ui, { route, role })`: renders inside a `MemoryRouter`, the `ToastProvider` and the `AuthProvider`; `role: 'admin'` or `'client'` starts the test signed in |
 
 A test file is any file named `*.test.js` or `*.test.jsx`.
 
@@ -191,25 +198,28 @@ frontend/
 ├── package.json
 ├── vite.config.js                # Dev server; proxies /api → :8080 and /connect → :8083
 └── src/
-    ├── main.jsx                  # Entry point: BrowserRouter + ToastProvider + App
-    ├── App.jsx                   # Layout, routes, focus mode, "?" shortcut, error boundary
-    ├── index.css                 # All styles (dark theme)
+    ├── main.jsx                  # Entry point: BrowserRouter + ToastProvider + AuthProvider + App
+    ├── App.jsx                   # Login gate, layout, routes, focus mode, "?" shortcut, error boundary
+    ├── index.css                 # All styles; theme colours as CSS variables at the top
+    ├── theme.js                  # Theme colours for charts and the code editor
     ├── components/
-    │   ├── Sidebar.jsx           # Navigation, backend status, "Shortcuts (?)" link
+    │   ├── Sidebar.jsx           # Links for your role, backend status, signed-in user + Log out
+    │   ├── AuthProvider.jsx      # Who is logged in + useAuth() hook
+    │   ├── RequireRole.jsx       # Shows "Admins only" to clients on admin pages
     │   ├── SqlEditor.jsx         # Monaco SQL editor + Ctrl/Cmd+Enter shortcut
     │   ├── ResultsTable.jsx      # Query results, empty message or error
     │   ├── SandboxCard.jsx       # One sandbox: actions, containers, schema import, seeding
     │   ├── ErrorConsole.jsx      # Live SQL error console with filters
     │   ├── ColumnUsagePanel.jsx  # Column usage bar chart (Dashboard)
     │   ├── PipelineStatus.jsx    # CDC pipeline status (Dashboard)
-    │   ├── ArchitectureDiagram.jsx # Inline SVG "How it works" diagram (Overview)
     │   ├── ToastProvider.jsx     # Toast notifications + useToast() hook
     │   ├── ErrorBoundary.jsx     # Catches page crashes
     │   └── ShortcutsHelp.jsx     # Keyboard shortcuts dialog
     ├── hooks/
     │   └── useDocumentTitle.js   # Sets the browser tab title
     ├── pages/
-    │   ├── OverviewPage.jsx      # Start page: diagram, live status, quick start, modules
+    │   ├── LoginPage.jsx         # Sign in with Admin / Client tabs
+    │   ├── UsersPage.jsx         # Admin: list, add and delete login accounts
     │   ├── EditorPage.jsx        # SQL editor, migrations, risk check, saved scripts, layouts
     │   ├── SandboxesPage.jsx     # List and create sandboxes
     │   ├── DataSourcesPage.jsx   # Data sources: test, link, delete, add
@@ -219,12 +229,13 @@ frontend/
     ├── services/
     │   ├── api.js                # Backend REST calls, each with a mock branch
     │   ├── metrics.js            # Live metrics and error streams (mock or polling)
+    │   ├── auth.js               # Login, accounts, sessions and which role may open which page
     │   ├── migrationRisk.js      # Migration risk check (server, with local fallback)
     │   ├── scripts.js            # Saved scripts in localStorage
     │   └── __tests__/            # Service tests (components/ and pages/ have one too)
     └── test/
         ├── setup.js              # Runs before every test: storage reset, Monaco/Recharts mocks
-        └── utils.jsx             # renderWithProviders (router + toasts)
+        └── utils.jsx             # renderWithProviders (router + toasts + login)
 ```
 
 ## Browser storage (localStorage)
@@ -242,11 +253,13 @@ frontend/
 | `shadowbase.showConsole` | Dashboard error console shown / hidden |
 | `shadowbase.metricsSource` | Dashboard data source: `mock` (default) or `polling` (live) |
 | `shadowbase.heavyThreshold` | Heavily queried threshold in queries (default `50`) |
-| `shadowbase.quickstart` | Ticked Quick start steps on the Overview page |
+| `shadowbase.session` | The signed-in user: `{ email, role, loggedInAt }` (no password) |
+| `shadowbase.accounts` | Login accounts: `{ email, role, passwordHash, createdAt }` (only saved once an admin adds or deletes one; until then the two demo accounts are used) |
 
 To reset everything, clear the site data in your browser (DevTools → Application → Local Storage).
 
 ## Known limitations
 
 - **Real-backend mode needs a backend security configuration.** Until the backend allows `/api/**`, its requests are rejected and the sidebar shows *Offline* (see [backend/README.md](../backend/README.md#known-limitations)). Mock mode is not affected.
-- The Overview's Quick start shows `cd docker/debezium && docker compose up -d`. On Windows PowerShell use the command in [docker/README.md](../docker/README.md#2-start-the-services) instead.
+- **The login is not real security.** The backend has no login endpoint and no roles, so accounts and sessions live in the browser's localStorage: anyone can edit them in DevTools, and the backend API never checks who is calling. It separates admin and client views for demos. Real security needs a backend login (e.g. Spring Security with JWT) and role checks on each `/api` endpoint.
+- Login accounts are per browser: an account added on one computer doesn't exist on another.
