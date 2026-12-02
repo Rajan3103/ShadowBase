@@ -27,7 +27,7 @@ ENV BACKEND_URL=http://localhost:8080
 # Kafka bootstrap servers (comma-separated host:port pairs)
 ENV KAFKA_BOOTSTRAP_SERVERS=localhost:9092
 ENV KAFKA_TOPIC=shadowbase-topic
-ENV KAFKA_TOPICS=shadowbase-topic,shadowbase_mysql.shadowbase_cdc.customers
+ENV KAFKA_TOPICS=shadowbase-events,shadowbase-topic,shadowbase_mysql.shadowbase_cdc.customers
 ENV KAFKA_GROUP_ID=shadowbase-consumer-group
 
 # Optional active sandbox ID for routing Debezium CDC events

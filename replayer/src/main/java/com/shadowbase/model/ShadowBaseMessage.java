@@ -4,6 +4,8 @@ import java.util.List;
 
 public class ShadowBaseMessage {
 
+    private String eventId;
+    private String eventType;
     private int id;
     private String operation;
     private String table;
@@ -40,6 +42,14 @@ public class ShadowBaseMessage {
         this.sandboxId = sandboxId;
     }
 
+    public String getEventId() {
+        return eventId;
+    }
+
+    public String getEventType() {
+        return eventType;
+    }
+
     public int getId() {
         return id;
     }
@@ -62,6 +72,14 @@ public class ShadowBaseMessage {
 
     public List<String> getColumns() {
         return columns;
+    }
+
+    public void setEventId(String eventId) {
+        this.eventId = eventId;
+    }
+
+    public void setEventType(String eventType) {
+        this.eventType = eventType;
     }
 
     public void setId(int id) {
@@ -91,7 +109,9 @@ public class ShadowBaseMessage {
     @Override
     public String toString() {
         return "ShadowBaseMessage{" +
-                "id=" + id +
+                "eventId='" + eventId + '\'' +
+                ", eventType='" + eventType + '\'' +
+                ", id=" + id +
                 ", operation='" + operation + '\'' +
                 ", table='" + table + '\'' +
                 ", data='" + data + '\'' +

@@ -104,4 +104,49 @@ class CdcEventParserTest {
         assertTrue(parser.parse("null").isEmpty());
         assertTrue(parser.parse("{\"ddl\":\"CREATE TABLE x (id INT)\"}").isEmpty());
     }
+
+    @Test
+    void shouldParseJsonObjectDataPayloadWithEventIdAndEventType() {
+        String json = """
+                {
+                  "eventId": "evt-001",
+                  "eventType": "DATA_CHANGE",
+                  "sandboxId": "sb-123456",
+                  "operation": "INSERT",
+                  "table": "student",
+                  "data": {
+                    "id": 101,
+                    "name": "Test",
+                    "age": 20
+                  }
+                }
+                """;
+
+        ShadowBaseMessage msg = parser.parse(json).orElseThrow();
+        assertEquals("evt-001", msg.getEventId());
+        assertEquals("DATA_CHANGE", msg.getEventType());
+        assertEquals("sb-123456", msg.getSandboxId());
+        assertEquals("INSERT", msg.getOperation());
+        assertEquals("student", msg.getTable());
+        assertEquals(101, msg.getId());
+        assertEquals("101, 'Test', 20", msg.getData());
+        assertEquals(java.util.List.of("id", "name", "age"), msg.getColumns());
+    }
+
+    @Test
+    void shouldParseSandboxLifecycleControlEvent() {
+        String json = """
+                {
+                  "eventId": "evt-100",
+                  "eventType": "SANDBOX_CREATED",
+                  "sandboxId": "sb-8f32a91c"
+                }
+                """;
+
+        ShadowBaseMessage msg = parser.parse(json).orElseThrow();
+        assertEquals("evt-100", msg.getEventId());
+        assertEquals("SANDBOX_CREATED", msg.getEventType());
+        assertEquals("sb-8f32a91c", msg.getSandboxId());
+        assertNull(msg.getOperation());
+    }
 }

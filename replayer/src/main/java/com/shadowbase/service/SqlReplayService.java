@@ -1,19 +1,11 @@
 package com.shadowbase.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shadowbase.model.ShadowBaseMessage;
 
-import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Replays database change events (INSERT / UPDATE / DELETE) captured from Kafka
@@ -29,27 +21,17 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SqlReplayService {
 
     private final ReplayMetrics metrics;
-
-    private final String databaseUrl;
-    private final String databaseUser;
-    private final String databasePassword;
-    private final String backendUrl;
-    private final HttpClient httpClient;
-    private final ObjectMapper objectMapper;
-    private final SandboxDiscoveryService sandboxDiscoveryService;
-    private final Map<String, DbTarget> sandboxTargetCache = new ConcurrentHashMap<>();
+    private final SandboxConnectionService connectionService;
 
     record DbTarget(String jdbcUrl, String username, String password) {}
 
     public SqlReplayService() {
-        this(
-                getEnvironmentVariable("BACKEND_URL", "http://localhost:8080"),
-                HttpClient.newHttpClient(),
-                getEnvironmentVariable("SHADOWBASE_DB_URL", "jdbc:postgresql://localhost:5432/shadowbase"),
-                getEnvironmentVariable("SHADOWBASE_DB_USER", "postgres"),
-                getEnvironmentVariable("SHADOWBASE_DB_PASSWORD", "postgres"),
-                new SandboxDiscoveryService()
-        );
+        this(new SandboxConnectionService());
+    }
+
+    public SqlReplayService(SandboxConnectionService connectionService) {
+        this.metrics = new ReplayMetrics();
+        this.connectionService = connectionService;
     }
 
     SqlReplayService(
@@ -68,14 +50,14 @@ public class SqlReplayService {
             String databaseUser,
             String databasePassword,
             SandboxDiscoveryService sandboxDiscoveryService) {
-        this.metrics = new ReplayMetrics();
-        this.backendUrl = backendUrl;
-        this.httpClient = httpClient;
-        this.objectMapper = new ObjectMapper();
-        this.databaseUrl = databaseUrl;
-        this.databaseUser = databaseUser;
-        this.databasePassword = databasePassword;
-        this.sandboxDiscoveryService = sandboxDiscoveryService;
+        this(new SandboxConnectionService(
+                backendUrl,
+                httpClient,
+                databaseUrl,
+                databaseUser,
+                databasePassword,
+                sandboxDiscoveryService
+        ));
     }
 
     /**
@@ -106,15 +88,8 @@ public class SqlReplayService {
         System.out.println("Table     : " + message.getTable());
         System.out.println("Executing : " + sql);
 
-        DbTarget target = resolveTarget(message.getSandboxId());
-
         try (
-                Connection connection = DriverManager.getConnection(
-                        target.jdbcUrl(),
-                        target.username(),
-                        target.password()
-                );
-
+                Connection connection = connectionService.getConnection(message.getSandboxId());
                 Statement statement = connection.createStatement()
         ) {
 
@@ -224,88 +199,13 @@ public class SqlReplayService {
                 + ";";
     }
 
-    /**
-     * Resolves the target JDBC connection for a given {@code sandboxId} by querying
-     * {@code GET /api/sandboxes/{id}/containers} on the backend, falling back to
-     * configured environment defaults when {@code sandboxId} is absent or unreachable.
-     */
-    DbTarget resolveTarget(String sandboxId) {
-        String effectiveSandboxId = sandboxId;
-        if ((effectiveSandboxId == null || effectiveSandboxId.isBlank()) && sandboxDiscoveryService != null) {
-            effectiveSandboxId = sandboxDiscoveryService.discoverActiveSandboxId().orElse(null);
-        }
-        if (effectiveSandboxId == null || effectiveSandboxId.isBlank()) {
-            return new DbTarget(databaseUrl, databaseUser, databasePassword);
-        }
-        DbTarget cached = sandboxTargetCache.get(effectiveSandboxId);
-        if (cached != null) {
-            return cached;
-        }
-        DbTarget resolved = fetchSandboxTarget(effectiveSandboxId);
-        if (resolved != null) {
-            sandboxTargetCache.put(effectiveSandboxId, resolved);
-            return resolved;
-        }
-        return new DbTarget(databaseUrl, databaseUser, databasePassword);
+    DbTarget resolveTarget(String sandboxId) throws SQLException {
+        SandboxConnectionService.DbTarget target = connectionService.resolveTarget(sandboxId);
+        return new DbTarget(target.jdbcUrl(), target.username(), target.password());
     }
 
-    private DbTarget fetchSandboxTarget(String sandboxId) {
-        try {
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(backendUrl + "/api/sandboxes/" + sandboxId + "/containers"))
-                    .GET()
-                    .build();
-
-            HttpResponse<String> response =
-                    httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                return null;
-            }
-
-            JsonNode containers = objectMapper.readTree(response.body());
-            if (!containers.isArray()) {
-                return null;
-            }
-
-            for (JsonNode container : containers) {
-                String jdbcUrl = container.path("jdbcUrl").asText("");
-                String status = container.path("status").asText("");
-                if (!jdbcUrl.isBlank() && ("RUNNING".equalsIgnoreCase(status) || status.isBlank())) {
-                    String user = container.path("username").asText("");
-                    return new DbTarget(
-                            jdbcUrl,
-                            user.isBlank() ? databaseUser : user,
-                            databasePassword
-                    );
-                }
-            }
-        } catch (Exception e) {
-            System.out.println("[Replay] Could not resolve sandbox " + sandboxId
-                    + " from backend, using default DB: " + e.getMessage());
-        }
-        return null;
-    }
-
-    /**
-     * Reads an environment variable, returning {@code defaultValue} when unset or blank.
-     *
-     * @param variableName the environment variable name
-     * @param defaultValue the fallback value
-     * @return the resolved value
-     */
-    private static String getEnvironmentVariable(
-            String variableName,
-            String defaultValue
-    ) {
-
-        String value = System.getenv(variableName);
-
-        if (value == null || value.isBlank()) {
-            return defaultValue;
-        }
-
-        return value;
+    public SandboxConnectionService getConnectionService() {
+        return connectionService;
     }
 
     /** Prints the current replay metrics to stdout. */

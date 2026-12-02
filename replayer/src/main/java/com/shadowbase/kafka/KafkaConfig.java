@@ -25,10 +25,10 @@ public class KafkaConfig {
 
     /**
      * Comma-separated Kafka topics to subscribe to in consumer mode.
-     * Includes both the direct replayer topic and the Debezium MySQL CDC topic.
+     * Includes {@code shadowbase-events}, {@code shadowbase-topic}, and the Debezium MySQL CDC topic.
      */
     public static final String TOPICS =
-            resolveEnv("KAFKA_TOPICS", "shadowbase-topic,shadowbase_mysql.shadowbase_cdc.customers");
+            resolveEnv("KAFKA_TOPICS", "shadowbase-events,shadowbase-topic,shadowbase_mysql.shadowbase_cdc.customers");
 
     /**
      * Default consumer group identifier for scaling consumer replicas.

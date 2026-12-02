@@ -224,4 +224,78 @@ class MessageProcessingServiceTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void shouldSkipControlEventsWithoutCallingSqlReplay() {
+        AtomicBoolean replayCalled = new AtomicBoolean(false);
+        AtomicBoolean columnUsageCalled = new AtomicBoolean(false);
+
+        SqlReplayService stubReplayService = new SqlReplayService() {
+            @Override
+            public ReplayResult replay(ShadowBaseMessage message) {
+                replayCalled.set(true);
+                return ReplayResult.success("");
+            }
+        };
+
+        ColumnUsageReporter stubReporter = new ColumnUsageReporter(HttpClient.newHttpClient(), "http://127.0.0.1:1") {
+            @Override
+            public void report(ShadowBaseMessage message) {
+                columnUsageCalled.set(true);
+            }
+        };
+
+        MessageProcessingService service = new MessageProcessingService(
+                stubReplayService,
+                HttpClient.newHttpClient(),
+                stubReporter,
+                "http://127.0.0.1:1"
+        );
+
+        ShadowBaseMessage controlEvent = new ShadowBaseMessage();
+        controlEvent.setEventId("evt-ctrl-1");
+        controlEvent.setEventType("SANDBOX_CREATED");
+        controlEvent.setSandboxId("sb-8f32a91c");
+
+        service.process(controlEvent);
+
+        assertFalse(replayCalled.get());
+        assertFalse(columnUsageCalled.get());
+    }
+
+    @Test
+    void shouldDeduplicateEventsWithSameEventId() {
+        java.util.concurrent.atomic.AtomicInteger replayCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        SqlReplayService stubReplayService = new SqlReplayService() {
+            @Override
+            public ReplayResult replay(ShadowBaseMessage message) {
+                replayCount.incrementAndGet();
+                return ReplayResult.success("INSERT INTO student VALUES (101, 'Test', 20);");
+            }
+        };
+
+        ColumnUsageReporter stubReporter = new ColumnUsageReporter(HttpClient.newHttpClient(), "http://127.0.0.1:1") {
+            @Override
+            public void report(ShadowBaseMessage message) {
+            }
+        };
+
+        MessageProcessingService service = new MessageProcessingService(
+                stubReplayService,
+                HttpClient.newHttpClient(),
+                stubReporter,
+                "http://127.0.0.1:1"
+        );
+
+        ShadowBaseMessage first = new ShadowBaseMessage(101, "INSERT", "student", "101, 'Test', 20", "sb-1");
+        first.setEventId("evt-dup-1");
+        ShadowBaseMessage duplicate = new ShadowBaseMessage(101, "INSERT", "student", "101, 'Test', 20", "sb-1");
+        duplicate.setEventId("evt-dup-1");
+
+        service.process(first);
+        service.process(duplicate);
+
+        assertEquals(1, replayCount.get());
+    }
 }

@@ -64,8 +64,18 @@ public class CdcEventParser {
             return Optional.empty();
         }
 
+        String eventType = root.path("eventType").asText(null);
+        if (isControlEventType(eventType)) {
+            ShadowBaseMessage control = new ShadowBaseMessage();
+            control.setEventId(root.path("eventId").asText(null));
+            control.setEventType(eventType.trim().toUpperCase());
+            String sbId = root.path("sandboxId").asText(null);
+            control.setSandboxId((sbId == null || sbId.isBlank()) ? defaultSandboxId : sbId);
+            return Optional.of(control);
+        }
+
         if (root.has("operation") && root.has("table")) {
-            ShadowBaseMessage direct = objectMapper.convertValue(root, ShadowBaseMessage.class);
+            ShadowBaseMessage direct = parseDirectEvent(root, eventType);
             if ((direct.getSandboxId() == null || direct.getSandboxId().isBlank())
                     && defaultSandboxId != null && !defaultSandboxId.isBlank()) {
                 direct.setSandboxId(defaultSandboxId);
@@ -117,6 +127,62 @@ public class CdcEventParser {
     private static String resolveEnv(String name, String fallback) {
         String value = System.getenv(name);
         return (value != null && !value.isBlank()) ? value : fallback;
+    }
+
+    private static boolean isControlEventType(String eventType) {
+        if (eventType == null || eventType.isBlank()) {
+            return false;
+        }
+        return switch (eventType.trim().toUpperCase()) {
+            case "SANDBOX_CREATED", "SANDBOX_STARTED", "SANDBOX_STOPPED", "SANDBOX_DELETED" -> true;
+            default -> false;
+        };
+    }
+
+    private ShadowBaseMessage parseDirectEvent(JsonNode root, String eventType) {
+        String operation = root.path("operation").asText("").trim().toUpperCase();
+        String table = root.path("table").asText(null);
+        String eventId = root.path("eventId").asText(null);
+        String sandboxId = root.path("sandboxId").asText(null);
+        int id = root.path("id").asInt(0);
+
+        JsonNode dataNode = root.get("data");
+        String data;
+        List<String> columns = null;
+
+        if (dataNode != null && dataNode.isObject()) {
+            if (id == 0 && dataNode.has("id")) {
+                id = dataNode.path("id").asInt(0);
+            }
+            data = buildSqlData(operation, dataNode);
+            if ("INSERT".equals(operation)) {
+                columns = extractFieldNames(dataNode);
+            }
+        } else {
+            data = (dataNode == null || dataNode.isNull()) ? null : dataNode.asText();
+            if (root.has("columns") && root.get("columns").isArray()) {
+                columns = new ArrayList<>();
+                for (JsonNode c : root.get("columns")) {
+                    columns.add(c.asText());
+                }
+            }
+        }
+
+        ShadowBaseMessage msg = new ShadowBaseMessage(id, operation, table, data, sandboxId);
+        msg.setEventId(eventId);
+        if (eventType != null && !eventType.isBlank()) {
+            msg.setEventType(eventType.trim().toUpperCase());
+        }
+        if (columns != null && !columns.isEmpty()) {
+            msg.setColumns(columns);
+        }
+        return msg;
+    }
+
+    private static List<String> extractFieldNames(JsonNode rowNode) {
+        List<String> columns = new ArrayList<>();
+        rowNode.fieldNames().forEachRemaining(columns::add);
+        return columns;
     }
 
     private static String mapDebeziumOp(String opCode) {

@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SqlReplayServiceSandboxTest {
 
     @Test
-    void shouldResolveRunningContainerFromBackend() throws IOException {
+    void shouldResolveRunningContainerFromBackend() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/api/sandboxes/sb-1/containers", exchange -> {
             byte[] body = """
@@ -56,7 +56,7 @@ class SqlReplayServiceSandboxTest {
     }
 
     @Test
-    void shouldFallbackToDefaultDbWhenSandboxAbsentOrBackendUnreachable() {
+    void shouldFallbackToDefaultDbWhenSandboxAbsentOrBackendUnreachable() throws Exception {
         SqlReplayService service = new SqlReplayService(
                 "http://127.0.0.1:1",
                 HttpClient.newHttpClient(),
@@ -74,7 +74,7 @@ class SqlReplayServiceSandboxTest {
     }
 
     @Test
-    void shouldAutoDiscoverSandboxWhenSandboxIdIsBlank() throws IOException {
+    void shouldAutoDiscoverSandboxWhenSandboxIdIsBlank() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/api/users", exchange -> {
             byte[] body = "[{\"id\":\"u-1\"}]".getBytes(StandardCharsets.UTF_8);
