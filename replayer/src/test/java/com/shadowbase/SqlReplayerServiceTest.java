@@ -9,6 +9,15 @@ import java.sql.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Integration tests for {@link SqlReplayService}.
+ * <p>
+ * These tests require a live PostgreSQL instance and are therefore tagged
+ * {@code integration} so that the CI {@code mvn -B test} run (which excludes
+ * that tag via the Surefire configuration) stays green without a database.
+ * Run locally with: {@code mvn -B test -Dgroups=integration}
+ */
+@Tag("integration")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class SqlReplayServiceIntegrationTest {
 
@@ -161,7 +170,7 @@ class SqlReplayServiceIntegrationTest {
 
     @Test
     @Order(4)
-    void shouldFailForInvalidOperation() {
+    void shouldReturnFailureForInvalidOperation() {
 
         ShadowBaseMessage message = new ShadowBaseMessage(
                 102,
@@ -170,10 +179,12 @@ class SqlReplayServiceIntegrationTest {
                 ""
         );
 
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> replayService.replay(message)
-        );
+        // replay() catches the IllegalArgumentException internally and returns a failure result
+        ReplayResult result = replayService.replay(message);
+
+        assertFalse(result.isSuccess());
+        assertNotNull(result.getErrorMessage());
+        assertTrue(result.getErrorMessage().contains("DROP"));
     }
 
     @Test

@@ -2,42 +2,84 @@ package com.shadowbase.service;
 
 import com.shadowbase.model.ShadowBaseMessage;
 
+import java.net.http.HttpClient;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 
+/**
+ * Replays database change events (INSERT / UPDATE / DELETE) captured from Kafka
+ * against the target ShadowBase sandbox PostgreSQL database.
+ * <p>
+ * Database connection parameters are resolved from environment variables first,
+ * falling back to safe defaults for local development.
+ * <p>
+ * Each replay attempt is recorded in {@link ReplayMetrics} for observability.
+ *
+ * @author Rohan
+ */
 public class SqlReplayService {
 
     private final ReplayMetrics metrics;
+    private final SandboxConnectionService connectionService;
 
-    private final String databaseUrl;
-    private final String databaseUser;
-    private final String databasePassword;
+    record DbTarget(String jdbcUrl, String username, String password) {}
 
     public SqlReplayService() {
-
-        this.metrics = new ReplayMetrics();
-
-        this.databaseUrl = getEnvironmentVariable(
-                "SHADOWBASE_DB_URL",
-                "jdbc:postgresql://localhost:5432/shadowbase"
-        );
-
-        this.databaseUser = getEnvironmentVariable(
-                "SHADOWBASE_DB_USER",
-                "postgres"
-        );
-
-        this.databasePassword = getEnvironmentVariable(
-                "SHADOWBASE_DB_PASSWORD",
-                "postgres"
-        );
+        this(new SandboxConnectionService());
     }
 
+    public SqlReplayService(SandboxConnectionService connectionService) {
+        this.metrics = new ReplayMetrics();
+        this.connectionService = connectionService;
+    }
+
+    SqlReplayService(
+            String backendUrl,
+            HttpClient httpClient,
+            String databaseUrl,
+            String databaseUser,
+            String databasePassword) {
+        this(backendUrl, httpClient, databaseUrl, databaseUser, databasePassword, null);
+    }
+
+    SqlReplayService(
+            String backendUrl,
+            HttpClient httpClient,
+            String databaseUrl,
+            String databaseUser,
+            String databasePassword,
+            SandboxDiscoveryService sandboxDiscoveryService) {
+        this(new SandboxConnectionService(
+                backendUrl,
+                httpClient,
+                databaseUrl,
+                databaseUser,
+                databasePassword,
+                sandboxDiscoveryService
+        ));
+    }
+
+    /**
+     * Replays a single CDC event against the sandbox database.
+     * <p>
+     * Builds the SQL statement from the message, executes it, and returns
+     * a {@link ReplayResult} indicating success or failure.
+     *
+     * @param message the CDC event to replay
+     * @return a {@link ReplayResult} with the outcome and executed SQL
+     */
     public ReplayResult replay(ShadowBaseMessage message) {
 
-        String sql = buildSql(message);
+        String sql;
+
+        try {
+            sql = buildSql(message);
+        } catch (IllegalArgumentException e) {
+            metrics.recordFailure();
+            System.out.println("\n[Replay] Skipped - " + e.getMessage());
+            return ReplayResult.failure(null, e.getMessage());
+        }
 
         System.out.println();
         System.out.println("----- SQL Replay -----");
@@ -47,12 +89,7 @@ public class SqlReplayService {
         System.out.println("Executing : " + sql);
 
         try (
-                Connection connection = DriverManager.getConnection(
-                        databaseUrl,
-                        databaseUser,
-                        databasePassword
-                );
-
+                Connection connection = connectionService.getConnection(message.getSandboxId());
                 Statement statement = connection.createStatement()
         ) {
 
@@ -74,10 +111,12 @@ public class SqlReplayService {
 
             System.out.println("Replay status : FAILED");
             System.out.println("Error         : " + exception.getMessage());
+            System.out.println("SQL State     : " + exception.getSQLState());
 
             ReplayResult result = ReplayResult.failure(
                     sql,
-                    exception.getMessage()
+                    exception.getMessage(),
+                    exception.getSQLState()
             );
 
             printMetrics();
@@ -86,13 +125,26 @@ public class SqlReplayService {
         }
     }
 
+    /**
+     * Builds a SQL statement from the given CDC message based on the operation type.
+     * <p>
+     * Supported operations: {@code INSERT}, {@code UPDATE}, {@code DELETE}.
+     *
+     * @param message the source CDC event
+     * @return a ready-to-execute SQL string
+     * @throws IllegalArgumentException if the operation is null or unsupported
+     */
     private String buildSql(ShadowBaseMessage message) {
 
-        if (message.getOperation() == null) {
-            throw new IllegalArgumentException("Operation cannot be null");
+        if (message.getOperation() == null || message.getOperation().isBlank()) {
+            throw new IllegalArgumentException("Operation cannot be null or blank");
         }
 
-        String operation = message.getOperation().toUpperCase();
+        if (message.getTable() == null || message.getTable().isBlank()) {
+            throw new IllegalArgumentException("Table name cannot be null or blank");
+        }
+
+        String operation = message.getOperation().toUpperCase().trim();
 
         return switch (operation) {
 
@@ -107,13 +159,21 @@ public class SqlReplayService {
 
             default ->
                     throw new IllegalArgumentException(
-                            "Unsupported operation: " + operation
+                            "Unsupported operation: '" + operation
+                                    + "'. Expected INSERT, UPDATE, or DELETE."
                     );
         };
     }
 
     private String buildInsertSql(ShadowBaseMessage message) {
-
+        if (message.getColumns() != null && !message.getColumns().isEmpty()) {
+            return "INSERT INTO "
+                    + message.getTable()
+                    + " (" + String.join(", ", message.getColumns()) + ")"
+                    + " VALUES ("
+                    + message.getData()
+                    + ");";
+        }
         return "INSERT INTO "
                 + message.getTable()
                 + " VALUES ("
@@ -122,7 +182,6 @@ public class SqlReplayService {
     }
 
     private String buildUpdateSql(ShadowBaseMessage message) {
-
         return "UPDATE "
                 + message.getTable()
                 + " SET "
@@ -133,7 +192,6 @@ public class SqlReplayService {
     }
 
     private String buildDeleteSql(ShadowBaseMessage message) {
-
         return "DELETE FROM "
                 + message.getTable()
                 + " WHERE id = "
@@ -141,24 +199,25 @@ public class SqlReplayService {
                 + ";";
     }
 
-    private String getEnvironmentVariable(
-            String variableName,
-            String defaultValue
-    ) {
-
-        String value = System.getenv(variableName);
-
-        if (value == null || value.isBlank()) {
-            return defaultValue;
-        }
-
-        return value;
+    DbTarget resolveTarget(String sandboxId) throws SQLException {
+        SandboxConnectionService.DbTarget target = connectionService.resolveTarget(sandboxId);
+        return new DbTarget(target.jdbcUrl(), target.username(), target.password());
     }
 
+    public SandboxConnectionService getConnectionService() {
+        return connectionService;
+    }
+
+    /** Prints the current replay metrics to stdout. */
     public void printMetrics() {
         metrics.printMetrics();
     }
 
+    /**
+     * Returns the internal metrics tracker for this service instance.
+     *
+     * @return the {@link ReplayMetrics} object
+     */
     public ReplayMetrics getMetrics() {
         return metrics;
     }

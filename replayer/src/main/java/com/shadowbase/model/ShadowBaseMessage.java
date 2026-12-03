@@ -1,12 +1,17 @@
 package com.shadowbase.model;
 
+import java.util.List;
+
 public class ShadowBaseMessage {
 
+    private String eventId;
+    private String eventType;
     private int id;
     private String operation;
     private String table;
     private String data;
     private String sandboxId;
+    private List<String> columns;
 
     public ShadowBaseMessage() {
     }
@@ -37,6 +42,14 @@ public class ShadowBaseMessage {
         this.sandboxId = sandboxId;
     }
 
+    public String getEventId() {
+        return eventId;
+    }
+
+    public String getEventType() {
+        return eventType;
+    }
+
     public int getId() {
         return id;
     }
@@ -55,6 +68,18 @@ public class ShadowBaseMessage {
 
     public String getSandboxId() {
         return sandboxId;
+    }
+
+    public List<String> getColumns() {
+        return columns;
+    }
+
+    public void setEventId(String eventId) {
+        this.eventId = eventId;
+    }
+
+    public void setEventType(String eventType) {
+        this.eventType = eventType;
     }
 
     public void setId(int id) {
@@ -77,10 +102,16 @@ public class ShadowBaseMessage {
         this.sandboxId = sandboxId;
     }
 
+    public void setColumns(List<String> columns) {
+        this.columns = columns;
+    }
+
     @Override
     public String toString() {
         return "ShadowBaseMessage{" +
-                "id=" + id +
+                "eventId='" + eventId + '\'' +
+                ", eventType='" + eventType + '\'' +
+                ", id=" + id +
                 ", operation='" + operation + '\'' +
                 ", table='" + table + '\'' +
                 ", data='" + data + '\'' +
