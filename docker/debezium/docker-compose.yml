@@ -68,5 +68,28 @@ services:
       retries: 10
       start_period: 30s
 
+  # Fake production traffic: keeps inserting / updating / deleting rows in
+  # shadowbase_cdc.customers, so Debezium -> Kafka -> replayer -> dashboard always has data.
+  # Optional: it only starts with "--profile traffic" (see docker/README.md).
+  traffic-generator:
+    image: mysql:8.4
+    container_name: shadowbase-traffic-generator
+    profiles: ["traffic"]
+    entrypoint: ["bash", "/scripts/traffic-generator.sh"]
+    environment:
+      MYSQL_HOST: mysql-cdc
+      MYSQL_PORT: 3306
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: shadowbase_cdc
+      TRAFFIC_INTERVAL_SECONDS: ${TRAFFIC_INTERVAL_SECONDS:-2}
+      TRAFFIC_COUNT: ${TRAFFIC_COUNT:-0}
+    volumes:
+      - ./traffic-generator.sh:/scripts/traffic-generator.sh:ro
+    depends_on:
+      mysql-cdc:
+        condition: service_healthy
+    restart: "no"
+
 volumes:
   mysql_cdc_data:

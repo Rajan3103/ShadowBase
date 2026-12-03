@@ -13,10 +13,15 @@ It talks to the [backend](../backend/README.md) on port 8080 and to Kafka Connec
   - **Admin**: every page. **Client**: SQL Editor, Sandboxes and Dashboard only. A client who opens an admin page by its address sees **Admins only**
   - After signing in you go back to the page you tried to open; after **Log out** the next person starts on the SQL Editor
   - The sidebar shows the signed-in email, a role badge and **Log out**
-  - ⚠️ Checked in the browser only (see [Known limitations](#known-limitations))
+  - **Mock data off → the backend checks the login** (`POST /api/auth/login`) and returns a token. The app sends it on every request (`Authorization: Bearer …`), and the backend enforces the roles on every endpoint.
+    - Signing in also selects your own user, so the Sandboxes page shows your sandboxes.
+    - If the token expires or becomes invalid, you are sent back to the login page with a message.
+  - **Mock data on → checked in this browser** (no backend needed; demo only, see [Known limitations](#known-limitations))
+  - A link at the bottom of the login page switches between the two, so you're never locked out when the backend is down
 - **Users** (admin only)
-  - Every login account with its role and creation date; **Add account** (email, password of 6+ characters, role) and **Delete**
-  - You can't delete yourself or the last admin. Passwords are stored as SHA-256 hashes, never as plain text
+  - Every account with its role and creation date, and **Add account** (email, password of 6+ characters, role)
+  - Mock data off: the real backend accounts (passwords hashed with BCrypt by the backend). There's no Delete, because the backend has no delete endpoint yet
+  - Mock data on: the browser's accounts, with **Delete** (you can't delete yourself or the last admin; passwords stored as SHA-256 hashes)
 - **SQL Editor**
   - Choose the target container in the active sandbox
   - Run queries (button or **Ctrl+Enter** / **Cmd+Enter**) and see results with a row count, time and message
@@ -112,8 +117,11 @@ To use the real backend:
 The dashboard has its own setting: **Settings → Dashboard data source**.
 
 - **Mock** (default): numbers and errors are made up in the browser.
-- **Live from backend**: the dashboard polls `GET /api/metrics` every 2 seconds and the error console polls `GET /api/metrics/errors?limit=50` every 3 seconds (only errors with new ids are added, oldest first).
-- If a live request fails **3 times in a row**, the dashboard switches to mock data and shows an amber **"Live unavailable – showing mock data"** badge (hover it to see why). Press **Reset** (or leave and reopen the page) to try live again.
+- **Live from backend**:
+  - The dashboard opens a **WebSocket** (`/ws/metrics?token=…`), and the backend **pushes** every change about a second after it happens. The badge says **Live**.
+  - If the socket can't open or drops, it falls back to **polling** (badge **Live (polling)**): `GET /api/metrics` every 2 seconds, and `GET /api/metrics/errors?limit=50` every 3 seconds for the error console. Only errors with new ids are added, oldest first.
+  - The WebSocket needs a backend login (mock data off). A mock-mode login has no token, so it uses polling.
+- If polling fails **3 times in a row**, the dashboard switches to mock data and shows an amber **"Live unavailable – showing mock data"** badge (hover it to see why). Press **Reset** (or leave and reopen the page) to try live again.
 - "Use mock data" and "Dashboard data source" are separate settings: keep mock data **off** when testing live mode.
 
 ### Risk checker: server vs local
@@ -135,7 +143,9 @@ The dashboard has its own setting: **Settings → Dashboard data source**.
 | Containers | `POST /api/sandboxes/{id}/containers`, `GET /api/sandboxes/{id}/containers` |
 | Queries | `POST /api/sandboxes/{id}/containers/{containerId}/query` (or `/api/sandboxes/{id}/query`) |
 | Schema & seeding | `POST …/schema/import`, `GET …/schema/status`, `POST /api/sandboxes/{id}/data-seeds`, `GET /api/sandboxes/{id}/data-seeds/{jobId}` |
-| Users | `GET /api/users`, `POST /api/users`, `GET /api/users/demo` (also used as the health check) |
+| Login | `POST /api/auth/login`, `GET /api/auth/ping` (the sidebar's health check, no login needed) |
+| Users | `GET /api/users`, `POST /api/users` (with `role`), `GET /api/users/demo` |
+| Live metrics | WebSocket `/ws/metrics?token=…` (falls back to the metrics endpoints above) |
 | Metrics | `GET /api/metrics`, `POST /api/metrics/reset`, `GET /api/metrics/errors?limit=50` |
 | Risk check | `POST /api/analysis/migration-risk` (body `{ sql, heavilyQueriedThreshold? }`) |
 | Column usage | `GET /api/analysis/column-usage?table=…`, `GET /api/analysis/column-usage` (all tables), `GET /api/analysis/column-usage/tables`, `POST /api/analysis/column-usage`, `POST /api/analysis/column-usage/reset` |
@@ -158,9 +168,9 @@ npm run test:coverage   # run once and show how much code the tests cover
 
 | Folder | What is tested |
 |---|---|
-| `src/services/__tests__/` | `migrationRisk`, `scripts`, `metrics`, `api` (mock mode), `auth` (login, accounts, page access) |
+| `src/services/__tests__/` | `migrationRisk`, `scripts`, `metrics`, `metrics.websocket` (push + fallback to polling, with a fake WebSocket), `api` (mock mode), `auth` (local login, accounts, page access), `auth.backend` (backend login, token, expiry) |
 | `src/components/__tests__/` | `ResultsTable`, `ErrorConsole`, `ErrorBoundary`, `ShortcutsHelp` |
-| `src/pages/__tests__/` | `NotFoundPage`, `SettingsPage`, `LoginPage` (sign-in, role tabs, logout, admin-only pages), `UsersPage` |
+| `src/pages/__tests__/` | `NotFoundPage`, `SettingsPage`, `LoginPage` (sign-in, role tabs, logout, admin-only pages, mock/backend switch), `UsersPage` (browser accounts), `UsersPage.backend` (backend accounts) |
 | `src/test/setup.js` | Runs before every test file (see below) |
 | `src/test/utils.jsx` | `renderWithProviders(ui, { route, role })`: renders inside a `MemoryRouter`, the `ToastProvider` and the `AuthProvider`; `role: 'admin'` or `'client'` starts the test signed in |
 
@@ -253,13 +263,14 @@ frontend/
 | `shadowbase.showConsole` | Dashboard error console shown / hidden |
 | `shadowbase.metricsSource` | Dashboard data source: `mock` (default) or `polling` (live) |
 | `shadowbase.heavyThreshold` | Heavily queried threshold in queries (default `50`) |
-| `shadowbase.session` | The signed-in user: `{ email, role, loggedInAt }` (no password) |
+| `shadowbase.session` | The signed-in user: `{ email, role, loggedInAt, source }`, plus `token`, `expiresAt` and `userId` for a backend login (never the password) |
 | `shadowbase.accounts` | Login accounts: `{ email, role, passwordHash, createdAt }` (only saved once an admin adds or deletes one; until then the two demo accounts are used) |
 
 To reset everything, clear the site data in your browser (DevTools → Application → Local Storage).
 
 ## Known limitations
 
-- **Real-backend mode needs a backend security configuration.** Until the backend allows `/api/**`, its requests are rejected and the sidebar shows *Offline* (see [backend/README.md](../backend/README.md#known-limitations)). Mock mode is not affected.
-- **The login is not real security.** The backend has no login endpoint and no roles, so accounts and sessions live in the browser's localStorage: anyone can edit them in DevTools, and the backend API never checks who is calling. It separates admin and client views for demos. Real security needs a backend login (e.g. Spring Security with JWT) and role checks on each `/api` endpoint.
-- Login accounts are per browser: an account added on one computer doesn't exist on another.
+- **Mock-mode logins are not security.** With mock data on, accounts and sessions live in the browser's localStorage, so anyone can edit them in DevTools. That's fine for demos without a backend. With mock data off, the backend checks every request (see [backend/README.md → Security](../backend/README.md#security)).
+- The login token is kept in localStorage, so a script injected into the page could read it. That's acceptable for this project; an httpOnly cookie would be safer.
+- **Only admins can change the Dashboard data source** (it's on the Settings page), and the setting is per browser.
+- Browser (mock-mode) accounts are per browser: an account added on one computer doesn't exist on another.

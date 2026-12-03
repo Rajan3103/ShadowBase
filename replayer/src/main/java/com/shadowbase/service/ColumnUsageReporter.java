@@ -164,7 +164,8 @@ public class ColumnUsageReporter {
         String url = backendUrl + COLUMN_USAGE_PATH;
 
         try {
-            HttpRequest request = HttpRequest.newBuilder()
+            // BackendAuth adds the service key header, so the secured backend accepts the call.
+            HttpRequest request = BackendAuth.newRequest()
                     .uri(URI.create(url))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json))

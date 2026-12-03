@@ -110,7 +110,8 @@ public class SandboxConnectionService {
 
     private DbTarget fetchSandboxTarget(String sandboxId) throws SQLException {
         try {
-            HttpRequest request = HttpRequest.newBuilder()
+            // BackendAuth adds the service key header, so the secured backend accepts the call.
+            HttpRequest request = BackendAuth.newRequest()
                     .uri(URI.create(backendUrl + "/api/sandboxes/" + sandboxId + "/containers"))
                     .timeout(Duration.ofSeconds(3))
                     .GET()

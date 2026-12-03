@@ -1,9 +1,11 @@
 // auth.js — the login system (accounts, sessions and who may open which page).
 //
-// IMPORTANT: this login lives only in the browser. The backend has no login endpoint and
-// no roles yet, so this keeps the two kinds of users apart in the UI, but it is NOT real
-// security: anyone can edit localStorage. When the backend gets a login API
-// (e.g. POST /api/auth/login returning a token), replace login() below with a call to it.
+// Two ways to sign in, chosen by mock mode (Settings → "Use mock data"):
+//   - Mock mode OFF (real backend): POST /api/auth/login checks the password on the server
+//     and returns a token. api.js sends that token with every request, and the backend
+//     checks the role on every endpoint. This is the real security.
+//   - Mock mode ON (no backend): accounts are checked here in the browser (below). Fine for
+//     demos, but NOT security: anyone can edit localStorage.
 //
 // Two roles:
 //   "admin"  — every page, plus Data Sources, Settings and Users (manage login accounts)
@@ -11,11 +13,14 @@
 //
 // Saved in localStorage (always inside try/catch, because storage can be blocked):
 //   shadowbase.accounts — [{ email, role, passwordHash, createdAt }]
-//   shadowbase.session  — { email, role, loggedInAt } of the logged-in user (no password)
-// Passwords are never saved as plain text: we save their SHA-256 "hash" (a fingerprint).
+//   shadowbase.session  — the logged-in user (never the password):
+//                         { email, role, loggedInAt, source: "local" | "server",
+//                           token?, expiresAt?, userId? }   (token etc. only for "server")
+// Local passwords are never saved as plain text: we save their SHA-256 "hash" (a fingerprint).
+import { isMockMode, loginRemote, SESSION_KEY, USER_ID_KEY } from './api.js'
 
 export const ACCOUNTS_KEY = 'shadowbase.accounts'
-export const SESSION_KEY = 'shadowbase.session'
+export { SESSION_KEY }
 export const ROLES = ['admin', 'client']
 
 // The two accounts that exist before anyone adds more (shown on the login page).
@@ -142,39 +147,97 @@ export function deleteAccount(email) {
 
 // ---------- Session (who is logged in) ----------
 
-// The logged-in user { email, role, loggedInAt }, or null.
+// The logged-in user (see the session shape above), or null.
+// A backend token that has expired counts as logged out.
 export function getSession() {
   try {
     const session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')
-    if (session && typeof session.email === 'string' && ROLES.includes(session.role)) return session
+    if (session && typeof session.email === 'string' && ROLES.includes(session.role)) {
+      if (typeof session.expiresAt === 'number' && Date.now() >= session.expiresAt) {
+        localStorage.removeItem(SESSION_KEY)
+        return null
+      }
+      return session
+    }
   } catch {
     // broken data — treat as logged out
   }
   return null
 }
 
+// Saves the session (storage can be blocked: then you stay logged in until a refresh).
+function saveSession(session) {
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+  } catch {
+    // storage blocked
+  }
+}
+
+// The message for an account used on the wrong tab.
+function wrongTabMessage(accountRole) {
+  return accountRole === 'admin'
+    ? 'This is an admin account. Use the Admin tab to sign in.'
+    : 'This is a client account. Use the Client tab to sign in.'
+}
+
+// Signs in with the backend (mock mode off).
+async function loginWithBackend(email, password, role) {
+  let data
+  try {
+    data = await loginRemote(String(email || '').trim(), password)
+  } catch (err) {
+    if (err?.response?.status === 401) throw new Error('Wrong email or password.')
+    if (!err?.response || err.response.status >= 500) {
+      throw new Error('Cannot reach the backend. Start it, or use "Switch to mock data" below.')
+    }
+    throw new Error(err.response.data?.message || 'Sign-in failed.')
+  }
+  const accountRole = String(data?.user?.role || '').toLowerCase()
+  if (!ROLES.includes(accountRole) || typeof data?.token !== 'string') {
+    throw new Error('The backend sent an unexpected answer.')
+  }
+  if (accountRole !== role) throw new Error(wrongTabMessage(accountRole))
+
+  const session = {
+    email: data.user.emailId,
+    role: accountRole,
+    loggedInAt: new Date().toISOString(),
+    source: 'server',
+    token: data.token,
+    expiresAt: Number(data.expiresAt) || undefined,
+    userId: data.user.id,
+  }
+  saveSession(session)
+  // The signed-in user owns their sandboxes: use their ID on the Sandboxes page.
+  try {
+    if (data.user.id) localStorage.setItem(USER_ID_KEY, data.user.id)
+  } catch {
+    // storage blocked
+  }
+  return session
+}
+
 // Checks the email, password and chosen role. On success saves and returns the session.
 // "role" is the tab chosen on the login page: an admin must use "Admin", a client "Client".
+// Mock mode off → the backend checks it; mock mode on → checked here in the browser.
 export async function login(email, password, role) {
+  if (!isMockMode()) return loginWithBackend(email, password, role)
+
   const cleanEmail = normalizeEmail(email)
   const account = readAccounts().find((a) => a.email === cleanEmail)
   // Same message for "no such email" and "wrong password", so it doesn't reveal which emails exist.
   if (!account || account.passwordHash !== (await hashPassword(password))) {
     throw new Error('Wrong email or password.')
   }
-  if (account.role !== role) {
-    throw new Error(
-      account.role === 'admin'
-        ? 'This is an admin account. Use the Admin tab to sign in.'
-        : 'This is a client account. Use the Client tab to sign in.',
-    )
+  if (account.role !== role) throw new Error(wrongTabMessage(account.role))
+  const session = {
+    email: account.email,
+    role: account.role,
+    loggedInAt: new Date().toISOString(),
+    source: 'local',
   }
-  const session = { email: account.email, role: account.role, loggedInAt: new Date().toISOString() }
-  try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session))
-  } catch {
-    // storage blocked — you stay logged in until the page is refreshed
-  }
+  saveSession(session)
   return session
 }
 

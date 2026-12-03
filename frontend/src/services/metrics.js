@@ -1,9 +1,12 @@
 // metrics.js — live shadow-traffic metrics and SQL errors for the Dashboard.
 // The Dashboard only calls subscribeToMetrics(onUpdate) / subscribeToErrors(onError) and gets
 // back an "unsubscribe" function. Where the data comes from is decided here:
-//   "mock"    — fake numbers made up in the browser (the default)
-//   "polling" — ask the backend every few seconds (GET /api/metrics, GET /api/metrics/errors)
-// If polling fails 3 times in a row, we stop asking and switch to mock data ("mock-fallback").
+//   "mock"      — fake numbers made up in the browser (the default)
+//   "websocket" — live: the backend PUSHES every change over a WebSocket (/ws/metrics)
+//   "polling"   — live: ask the backend every few seconds (GET /api/metrics, /api/metrics/errors)
+// The Settings choice "Live from backend" (stored as "polling") tries the WebSocket first. If the
+// socket can't open or drops, it switches to polling; if polling fails 3 times in a row, it
+// switches to mock data ("mock-fallback"). So the dashboard always shows something.
 //
 // Every metrics update looks like: { replayed, failed, errorRate, ts, source, reason? }
 //   replayed  — total queries replayed against the shadow database
@@ -11,9 +14,9 @@
 //   errorRate — a percentage (2.4 means 2.4%). The backend already sends it as a
 //               percentage, so we never multiply it by 100 again.
 //   ts        — time of the update in milliseconds (the backend's lastUpdatedTs, or Date.now())
-//   source    — "mock" | "polling" | "mock-fallback"
+//   source    — "mock" | "websocket" | "polling" | "mock-fallback"
 //   reason    — only with "mock-fallback": why live data stopped
-import { getMetrics, getRecentErrors, getErrorMessage } from './api.js'
+import { getMetrics, getRecentErrors, getErrorMessage, getAuthToken } from './api.js'
 
 const UPDATE_INTERVAL_MS = 2000 // metrics: every 2 seconds
 const ERRORS_POLL_INTERVAL_MS = 3000 // errors: every 3 seconds
@@ -137,10 +140,87 @@ function subscribePolling(onUpdate) {
   }
 }
 
+// =====================================================================
+// WebSocket (live push)
+// =====================================================================
+//
+// One socket per subscription: ws://<this page's host>/ws/metrics?token=<login token>.
+// (Vite forwards /ws to the backend, see vite.config.js.) The backend sends JSON messages:
+//   { "type": "metrics", "data": { replayed, failed, errorRate, lastUpdatedTs } }
+//   { "type": "error",   "data": { id, ts, table, operation, sqlState, message } }
+// onMessage(type, data) gets every message. If the socket can't open, or closes while we still
+// want data, onLost() is called once (the caller then switches to polling).
+// Returns a function that closes the socket.
+function openMetricsSocket(onMessage, onLost) {
+  const token = getAuthToken()
+  // No login token (e.g. a mock-mode login) or no WebSocket support: go straight to polling.
+  if (!token || typeof WebSocket === 'undefined') {
+    onLost()
+    return () => {}
+  }
+
+  const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
+  const url = `${protocol}://${window.location.host}/ws/metrics?token=${encodeURIComponent(token)}`
+  let closedByUs = false
+  let lost = false
+  let socket
+  try {
+    socket = new WebSocket(url)
+  } catch {
+    onLost()
+    return () => {}
+  }
+
+  socket.onmessage = (event) => {
+    try {
+      const message = JSON.parse(event.data)
+      if (message && typeof message.type === 'string') onMessage(message.type, message.data)
+    } catch {
+      // not JSON — ignore it
+    }
+  }
+  // onerror is always followed by onclose, so we only react in onclose.
+  socket.onclose = () => {
+    if (closedByUs || lost) return
+    lost = true
+    onLost()
+  }
+
+  return () => {
+    closedByUs = true
+    socket.close()
+  }
+}
+
+// Live metrics over the WebSocket; switches to polling if the socket is lost.
+function subscribeWebSocket(onUpdate) {
+  let stopFallback = null
+  let stopped = false
+
+  const closeSocket = openMetricsSocket(
+    (type, data) => {
+      if (type !== 'metrics' || stopped) return
+      const update = buildUpdate(toNumber(data?.replayed), toNumber(data?.failed), { source: 'websocket' })
+      if (data?.errorRate != null) update.errorRate = toNumber(data.errorRate) // already a %
+      update.ts = toTimestamp(data?.lastUpdatedTs)
+      onUpdate(update)
+    },
+    () => {
+      if (!stopped) stopFallback = subscribePolling(onUpdate)
+    },
+  )
+
+  return () => {
+    stopped = true
+    closeSocket()
+    stopFallback?.()
+  }
+}
+
 // Starts sending metric updates to onUpdate. Returns a function that stops them.
 // The setting is read each time, so Pause/Resume or Reset picks up a changed setting.
 export function subscribeToMetrics(onUpdate) {
-  return getMetricsSource() === 'polling' ? subscribePolling(onUpdate) : subscribeMock(onUpdate)
+  return getMetricsSource() === 'polling' ? subscribeWebSocket(onUpdate) : subscribeMock(onUpdate)
 }
 
 // =====================================================================
@@ -269,9 +349,41 @@ function subscribeErrorsPolling(onError) {
   }
 }
 
+// Live errors over the WebSocket; switches to polling if the socket is lost.
+// The backend sends the recent errors when the socket opens, then each new one once.
+function subscribeErrorsWebSocket(onError) {
+  const seenIds = new Set() // never show the same error twice (max 1000 remembered)
+  let stopFallback = null
+  let stopped = false
+
+  const closeSocket = openMetricsSocket(
+    (type, data) => {
+      if (type !== 'error' || stopped || data?.id == null || seenIds.has(data.id)) return
+      seenIds.add(data.id)
+      if (seenIds.size > MAX_SEEN_IDS) seenIds.delete(seenIds.values().next().value)
+      onError({
+        ...data,
+        ts: toTimestamp(data.ts),
+        sqlState: data.sqlState ?? '-',
+        message: data.message ?? '',
+        source: 'websocket',
+      })
+    },
+    () => {
+      if (!stopped) stopFallback = subscribeErrorsPolling(onError)
+    },
+  )
+
+  return () => {
+    stopped = true
+    closeSocket()
+    stopFallback?.()
+  }
+}
+
 // Starts sending SQL errors to onError. Returns a function that stops them.
 export function subscribeToErrors(onError) {
   return getMetricsSource() === 'polling'
-    ? subscribeErrorsPolling(onError)
+    ? subscribeErrorsWebSocket(onError)
     : subscribeErrorsMock(onError)
 }

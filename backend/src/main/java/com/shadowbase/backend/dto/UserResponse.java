@@ -29,6 +29,11 @@ public class UserResponse {
     private String emailId;
 
     /**
+     * The user's role: "ADMIN" or "CLIENT".
+     */
+    private String role;
+
+    /**
      * Account registration timestamp.
      */
     private LocalDateTime createdAt;

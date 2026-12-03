@@ -19,6 +19,48 @@ import {
 // During development, Vite forwards "/api" requests to http://localhost:8080 (see vite.config.js).
 const http = axios.create({ baseURL: '' })
 
+// ---------- Login token ----------
+// After signing in against the backend, the login session (saved by services/auth.js under
+// "shadowbase.session") holds a token. Every request sends it as
+// "Authorization: Bearer <token>", so the backend knows who is asking.
+export const SESSION_KEY = 'shadowbase.session'
+// Fired on window when the backend answers 401 (token missing or expired).
+// AuthProvider listens for it and shows the login page again.
+export const UNAUTHORIZED_EVENT = 'shadowbase:unauthorized'
+
+// The saved login token, or null (mock-mode logins have no token).
+export function getAuthToken() {
+  try {
+    const session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')
+    return typeof session?.token === 'string' ? session.token : null
+  } catch {
+    return null
+  }
+}
+
+// Before each request: add the token (if there is one).
+http.interceptors.request.use((config) => {
+  const token = getAuthToken()
+  if (token) {
+    config.headers = config.headers ?? {}
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+// After each answer: a 401 means "you are not (or no longer) signed in".
+// (The login request itself is skipped: a 401 there just means a wrong password.)
+http.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const isLoginRequest = String(error?.config?.url || '').includes('/api/auth/login')
+    if (error?.response?.status === 401 && !isLoginRequest && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+    }
+    return Promise.reject(error)
+  },
+)
+
 // Keys used to save settings in the browser (the Settings page writes them).
 export const USE_MOCK_KEY = 'shadowbase.useMock'
 export const USER_ID_KEY = 'shadowbase.userId'
@@ -38,6 +80,10 @@ export function isMockMode() {
 // Returns the best error message to show the user.
 // The backend sends { message: "..." } in the response body; otherwise use the normal message.
 export function getErrorMessage(error) {
+  // 403 = signed in, but this role may not do it (e.g. a client calling an admin endpoint).
+  if (error?.response?.status === 403 && !error?.response?.data?.message) {
+    return 'Your account is not allowed to do this.'
+  }
   return error?.response?.data?.message || error?.message || 'Something went wrong'
 }
 
@@ -319,6 +365,15 @@ export async function runQuery(sql, sandboxId, containerId) {
 
 // ---------- User Management endpoints ----------
 
+// ---------- Login ----------
+
+// POST /api/auth/login — email + password → { token, tokenType, expiresAt, user: { id, emailId, role } }.
+// (Only used when mock mode is off; see services/auth.js.)
+export async function loginRemote(email, password) {
+  const response = await http.post('/api/auth/login', { email, password })
+  return response.data
+}
+
 // GET /api/users — list all user accounts.
 export async function listUsers() {
   if (isMockMode()) {
@@ -328,12 +383,13 @@ export async function listUsers() {
   return response.data
 }
 
-// POST /api/users — create a new user account.
-export async function createUser(emailId, password) {
+// POST /api/users — create a new user account (admins only).
+// role: "ADMIN" or "CLIENT" (optional; the backend uses CLIENT when it's missing).
+export async function createUser(emailId, password, role) {
   if (isMockMode()) {
-    return { id: crypto.randomUUID(), emailId, createdAt: now() }
+    return { id: crypto.randomUUID(), emailId, role: role || 'CLIENT', createdAt: now() }
   }
-  const response = await http.post('/api/users', { emailId, password })
+  const response = await http.post('/api/users', { emailId, password, role })
   return response.data
 }
 
@@ -374,10 +430,11 @@ export async function resetMetrics() {
   return response.data
 }
 
-// Returns true if the backend answers GET /api/users/demo, false otherwise. Never throws.
+// Returns true if the backend answers GET /api/auth/ping, false otherwise. Never throws.
 export async function checkBackendHealth() {
   try {
-    await http.get('/api/users/demo', { timeout: 5000 })
+    // A public endpoint, so this works before signing in too.
+    await http.get('/api/auth/ping', { timeout: 5000 })
     return true
   } catch {
     return false

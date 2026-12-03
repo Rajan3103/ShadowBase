@@ -15,7 +15,10 @@ The [frontend](../frontend/README.md) talks to this API on **http://localhost:80
 - **Migration risk analysis** – checks a script for risky operations (DROP TABLE / COLUMN, RENAME, type changes, NOT NULL without DEFAULT, …) using regex rules and an AST check with **JSqlParser**. Dropping a column that live traffic still uses a lot (at or above `heavilyQueriedThreshold` recent queries) is reported as `DROPPED_HEAVILY_QUERIED_COLUMN`.
 - **Column usage tracking** – every query run through the SQL execution endpoints records which columns it used; the risk check and the dashboard read these counts.
 - **Replay metrics** – counts replayed and failed queries and keeps the last 500 replay errors; the [replayer](../replayer/README.md) posts results to `POST /api/metrics/record`.
-- **Users** – create and list users, plus a default demo user.
+- **Login and roles** – `POST /api/auth/login` checks an email and password (stored as BCrypt hashes) and returns a **JWT login token**. Every `/api` call needs a token; the user's role (**ADMIN** or **CLIENT**) decides what they may call. The replayer signs its calls with a **service key**. See [Security](#security).
+- **Users** – create (admins) and list users with their role; demo accounts are created at startup.
+- **Live metrics WebSocket** – `/ws/metrics` pushes metric changes and new replay errors to the dashboard as they happen (no polling needed).
+- **Tables created automatically** – `schema.sql` creates the metadata tables at startup (only what's missing), and adds the `role` column to older databases.
 - **Heap dump analysis** – upload a `.hprof` file and get a summary, retained sizes, reference chains and the dominator tree.
 
 > Metrics, replay errors and column usage are kept **in memory**: they reset when the backend restarts.
@@ -25,7 +28,7 @@ The [frontend](../frontend/README.md) talks to this API on **http://localhost:80
 | | |
 |---|---|
 | Language | Java **25** |
-| Framework | Spring Boot **4.1** (Web MVC, Data JPA, Data JDBC, Validation, Actuator, Security) |
+| Framework | Spring Boot **4.1** (Web MVC, Data JPA, Data JDBC, Validation, Actuator, Security, OAuth2 Resource Server for JWT, WebSocket) |
 | Metadata database | MySQL 8 (`mysql-connector-j`) |
 | Shadow databases | Testcontainers (PostgreSQL, MySQL) |
 | SQL parsing | JSqlParser 4.9 |
@@ -57,12 +60,7 @@ $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.x.x-hotspot"   # your
    mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS shadowbase;"
    ```
 
-3. Create the tables (see [Known limitations](#known-limitations)). For local development you can let Hibernate create them instead, by setting this before step 4 (it only affects that terminal):
-
-   ```powershell
-   $env:SPRING_JPA_HIBERNATE_DDL_AUTO = "update"
-   ```
-
+3. *(Nothing to do for the tables:* `src/main/resources/schema.sql` *creates them when the backend starts.)*
 4. Start the backend:
 
    ```powershell
@@ -70,7 +68,15 @@ $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.x.x-hotspot"   # your
    .\mvnw.cmd spring-boot:run        # macOS / Linux: ./mvnw spring-boot:run
    ```
 
-The API runs at **http://localhost:8080**.
+The API runs at **http://localhost:8080**. On the first start it creates the tables and the demo accounts **admin@shadowbase.dev / admin123** and **client@shadowbase.dev / client123** (see the log).
+
+Quick check (PowerShell):
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/auth/ping                       # { status: ok } — no login needed
+$login = Invoke-RestMethod -Method Post http://localhost:8080/api/auth/login -ContentType 'application/json' -Body '{"email":"admin@shadowbase.dev","password":"admin123"}'
+Invoke-RestMethod http://localhost:8080/api/metrics -Headers @{ Authorization = "Bearer $($login.token)" }
+```
 
 **Troubleshooting**
 
@@ -79,7 +85,10 @@ The API runs at **http://localhost:8080**.
 | `release version 25 not supported` | Maven is using an older JDK. Install JDK 25 and point `JAVA_HOME` to it (see Prerequisites) |
 | About 100 `cannot find symbol` errors for classes like `SchemaService` on **Windows** | Your folder is still called `Service` (capital S) from before it was renamed in git; Windows ignores the case, but the Java compiler doesn't. Fix it once: `cd src\main\java\com\shadowbase\backend; Rename-Item Service service_tmp; Rename-Item service_tmp service`. `git status` stays clean |
 | `No default constructor found` when the app starts | A `@Service` / `@Component` has several constructors and none is marked `@Autowired`. Mark the one Spring should use |
-| Every `/api` call returns **401** | Spring Security is active without a configuration (see Known limitations) |
+| Every `/api` call returns **401** | Sign in first (`POST /api/auth/login`) and send `Authorization: Bearer <token>`. Tokens expire after 8 hours, and stop working if `JWT_SECRET` changes |
+| **403** | Signed in, but your role may not do this (e.g. a client calling `/api/datasources`). See [Security](#security) |
+| The replayer's metrics don't arrive (401 in its log) | Its `SHADOWBASE_SERVICE_KEY` must equal the backend's |
+| `Table '...' doesn't exist` / `Unknown column 'role'` | `schema.sql` didn't run: check `SQL_INIT_MODE` isn't `never`, and that the DB user may create tables |
 
 **Without a local MySQL:** `.\mvnw.cmd spring-boot:test-run` starts the app with `TestBackendApplication`, which uses a throw-away MySQL 8.4 container from Testcontainers (Docker must be running). Its data is lost when you stop the app.
 
@@ -92,12 +101,18 @@ The API runs at **http://localhost:8080**.
 | `DB_URL` | `jdbc:mysql://localhost:3306/shadowbase` | Metadata database |
 | `DB_USERNAME` | `root` | MySQL user |
 | `DB_PASSWORD` | `root` | MySQL password |
+| `JWT_SECRET` | built-in dev value (a warning is logged) | Signs the login tokens. **Set your own (32+ characters)** anywhere shared. Changing it signs everyone out |
+| `JWT_TOKEN_HOURS` | `8` | How long a login lasts |
+| `SHADOWBASE_SERVICE_KEY` | `shadowbase-local-dev-service-key` | Shared secret the replayer sends; must match the replayer's setting. Change it anywhere shared |
+| `SHADOWBASE_DEMO_ACCOUNTS` | `true` | Create the two demo accounts at startup; set `false` outside demos |
+| `SQL_INIT_MODE` | `always` | Run `schema.sql` at startup; `never` if you manage the tables yourself |
+| `WEBSOCKET_ALLOWED_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` | Pages allowed to open `/ws/metrics` |
 
 Other settings in the same file:
 
 | Property | Value | Meaning |
 |---|---|---|
-| `spring.jpa.hibernate.ddl-auto` | `none` | Tables are **not** created automatically |
+| `spring.jpa.hibernate.ddl-auto` | `none` | Hibernate doesn't change tables; `schema.sql` creates them |
 | `spring.servlet.multipart.max-file-size` | `10MB` | Largest schema / heap dump upload |
 | `shadowbase.seeding.batch-size` | `500` | Rows per seeding batch (max `5000`) |
 | `shadowbase.seeding.timeout-seconds` | `3600` | Seeding job timeout |
@@ -108,6 +123,25 @@ Example (PowerShell, for the current terminal):
 $env:DB_PASSWORD = "my-password"
 .\mvnw.cmd spring-boot:run
 ```
+
+## Security
+
+Every request is checked by `security/SecurityConfig.java`:
+
+1. **People** sign in with `POST /api/auth/login` `{ "email", "password" }` and get `{ token, tokenType: "Bearer", expiresAt, user: { id, emailId, role } }`. They send the token on every call: `Authorization: Bearer <token>`. The token is a JWT signed with `JWT_SECRET`, holding the email, user ID and role, and it lasts 8 hours.
+2. **The replayer** sends the header `X-ShadowBase-Service-Key: <SHADOWBASE_SERVICE_KEY>` and gets the role **SERVICE**.
+3. No / bad / expired credentials → **401**. Signed in but the wrong role → **403**. Both answer `{ status, error, message }`.
+
+| Who | May call |
+|---|---|
+| Everyone (no login) | `POST /api/auth/login`, `GET /api/auth/ping`, `/actuator/health` |
+| **CLIENT** | All other `/api/**` endpoints: sandboxes, containers, SQL, schema import, seeding, risk analysis, column usage, metrics (incl. reset), `GET /api/users` |
+| **ADMIN** | Everything a client may, plus `/api/datasources/**`, linking data sources to containers, `POST /api/users`, `/api/heap-dumps/**`, `POST /api/metrics/record` |
+| **SERVICE** (replayer) | `POST /api/metrics/record`, `POST /api/analysis/column-usage`, `GET /api/sandboxes/**`, `GET /api/users/**` |
+
+- Passwords are stored as **BCrypt** hashes. Accounts created before this (plain-text passwords) still work: the password is hashed the first time that user logs in.
+- No cookies or server sessions are used (each request carries its token), so CSRF protection is off.
+- The WebSocket `/ws/metrics` takes the token in the address (`?token=...`), because browsers can't send headers there. It is checked before the socket opens.
 
 ## API reference
 
@@ -190,14 +224,31 @@ Risk response: `{ totalRisks, highRisks, mediumRisks, lowRisks, hasBreakingRisks
 | `POST` | `/api/metrics/record` | Record one replay result: `{ success, table, operation, sqlState, message }` |
 | `POST` | `/api/metrics/reset` | Set the counters to 0 and clear the errors |
 
+### Login
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/auth/login` | `{ email, password }` → `{ token, tokenType, expiresAt, user }`; wrong login → 401 `"Wrong email or password."` |
+| `GET` | `/api/auth/me` | The user behind the token |
+| `GET` | `/api/auth/ping` | `{ status: "ok" }` without logging in (the frontend's backend-status check) |
+
 ### Users
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/users` | List users |
+| `GET` | `/api/users` | List users (`{ id, emailId, role, createdAt, updatedAt }`) |
 | `GET` | `/api/users/{id}` | Get one |
-| `POST` | `/api/users` | Create (`{ emailId, password }`) |
-| `GET` | `/api/users/demo` | Get or create the demo user (the frontend also uses it as a health check) |
+| `POST` | `/api/users` | Create, **admins only** (`{ emailId, password, role? }`, role `ADMIN` / `CLIENT`, default `CLIENT`) |
+| `GET` | `/api/users/demo` | Get or create the demo user |
+
+### Live metrics (WebSocket)
+
+`ws://localhost:8080/ws/metrics?token=<login token>`. Once connected you receive the current metrics and recent errors, then every change about a second after it happens:
+
+```json
+{ "type": "metrics", "data": { "replayed": 120, "failed": 3, "errorRate": 2.5, "lastUpdatedTs": 1764590400000 } }
+{ "type": "error",   "data": { "id": "...", "ts": 1764590400000, "table": "customers", "operation": "INSERT", "sqlState": "42703", "message": "..." } }
+```
 
 ### Heap dumps
 
@@ -216,7 +267,11 @@ cd backend
 .\mvnw.cmd test
 ```
 
-**157 tests.** They cover the controllers, the services (sandboxes, SQL execution, schema import, data sources, seeding, metrics, risk analysis, column usage) and the heap dump parser and algorithms.
+**175 tests.** They cover the controllers, the services (sandboxes, SQL execution, schema import, data sources, seeding, metrics, risk analysis, column usage), the heap dump parser and algorithms, and the security and WebSocket code:
+
+- `SecurityRulesTest` sends real HTTP requests through the real security rules (no database needed): no token → 401, client on an admin endpoint → 403, the replayer's service key, and so on.
+- `AuthServiceTest` and `JwtServiceTest` cover passwords and tokens, including the plain-text upgrade.
+- `MetricsWebSocketHandlerTest` covers what the socket sends, and that it refuses connections without a valid token.
 
 **5 of them need Docker** and are **skipped** when Docker isn't running (`Skipped: 5`). These start the real Spring application against a MySQL container (Testcontainers):
 
@@ -226,11 +281,11 @@ cd backend
 | `SchemaImportIntegrationTest` (1) | A `.sql` file is imported into a real PostgreSQL container |
 | `MigrationAnalysisWiringTest` (2) | Spring injects the usage tracker and the JSqlParser analysis, and dropping a heavily queried column gives `DROPPED_HEAVILY_QUERIED_COLUMN` |
 
-With Docker Desktop running, success looks like `Tests run: 157, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
+With Docker Desktop running, success looks like `Tests run: 175, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`. The Docker tests also run `schema.sql` on a real MySQL.
 
 These are the only tests that catch **wiring** mistakes. For example, a `@Service` with two constructors and no `@Autowired` makes Spring fail with "No default constructor found". Unit tests create classes with `new`, so they never notice that.
 
-**CI:** GitHub Actions runs `mvn -B test` on every push and pull request (the **backend** job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)), with Docker, so all 157 run. If it fails, the run's **Summary** page lists each failing test class with its error, and the full reports can be downloaded as the **backend-test-reports** artifact.
+**CI:** GitHub Actions runs `mvn -B test` on every push and pull request (the **backend** job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)), with Docker, so all 175 run. If it fails, the run's **Summary** page lists each failing test class with its error, and the full reports can be downloaded as the **backend-test-reports** artifact.
 
 ## Folder structure
 
@@ -242,8 +297,10 @@ backend/
     ├── main/
     │   ├── java/com/shadowbase/backend/
     │   │   ├── BackendApplication.java   # Entry point
-    │   │   ├── controller/               # REST controllers (one per area above)
-    │   │   ├── Service/                  # Business logic
+    │   │   ├── controller/               # REST controllers (one per area above, incl. AuthController)
+    │   │   ├── security/                 # SecurityConfig (rules), JWT login tokens, replayer service key, demo accounts
+    │   │   ├── websocket/                # /ws/metrics live push + token check
+    │   │   ├── service/                  # Business logic
     │   │   │   ├── adapter/              # PostgreSQL / MySQL dialect differences
     │   │   │   └── seeding/              # Data seeding engine and job worker
     │   │   ├── Entity/                   # JPA entities (sandbox, containers, users, …)
@@ -251,13 +308,17 @@ backend/
     │   │   ├── dto/                      # Request / response objects
     │   │   ├── Exception/                # Custom exceptions + GlobalExceptionHandler
     │   │   └── heap/                     # Heap dump parser, algorithms, API
-    │   └── resources/application.properties
+    │   └── resources/
+    │       ├── application.properties
+    │       └── schema.sql                # Creates the metadata tables at startup
     └── test/                             # JUnit + Testcontainers tests
 ```
 
 ## Known limitations
 
-- **Security is not configured.** Spring Security is on the classpath without a configuration, so Spring Boot protects every endpoint with its default login (user `user`, password printed in the log at startup). The frontend sends no credentials, so its requests are rejected (the sidebar shows *Offline*) until a security configuration allows `/api/**`.
-- **Tables are not created automatically.** `ddl-auto=none` and there is no schema script, so the metadata tables must exist before the backend can store data. The entities map to: `users`, `sandbox`, `containers`, `data_source`, `schema_imports`, `seed_jobs`, `seed_table_progress`.
+- **Development defaults for secrets.** `JWT_SECRET` and `SHADOWBASE_SERVICE_KEY` have built-in values so everything works on one computer. Anywhere shared, set your own, and set `SHADOWBASE_DEMO_ACCOUNTS=false`.
+- **Roles, not ownership.** A client can open any sandbox whose ID they know; sandboxes aren't yet limited to their owner.
+- **No "delete user" or "change password" endpoint** yet, and no token revoking: a token stays valid until it expires (8 h) or `JWT_SECRET` changes.
+- **`schema.sql` must follow the entities.** If you change an entity, update `schema.sql` too, or the backend fails on the missing / wrong column. It only adds missing tables and the `role` column; it doesn't change existing columns.
 - **Multi-statement scripts** run with one JDBC `execute()` call and are not wrapped in a transaction. MySQL needs `allowMultiQueries=true` for several statements.
 - Metrics, replay errors and column usage are **in memory** only.

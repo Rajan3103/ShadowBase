@@ -76,9 +76,9 @@ A database admin wants to **merge two tables** (`customers` and `customer_profil
                                                              └───────┬──────────────┬───────┘
                                                  replays SQL on      │              │ metrics, errors,
                                                  the sandbox's DB    ▼              ▼ column usage
- ┌────────────────────┐   REST (polling)    ┌──────────────────────────────────────────────┐
+ ┌────────────────────┐ REST + login token  ┌──────────────────────────────────────────────┐
  │ React Developer UI │ ◄─────────────────► │ Spring Boot Backend (backend/)               │
- │ • Login (admin /   │                     │ • Sandboxes + Testcontainers shadow DBs      │
+ │ • Login (admin /   │ ◄── WebSocket push  │ • Login (JWT) + roles, Sandboxes + DBs       │
  │   client)          │                     │ • Schema import + data seeding               │
  │ • Monaco SQL editor│                     │ • Runs queries / migrations on the shadow DB │
  │ • Risk check       │                     │ • Migration risk analysis (JSqlParser)       │
@@ -87,13 +87,14 @@ A database admin wants to **merge two tables** (`customers` and `customer_profil
 ```
 
 **Flow in short:**
-`Production changes → (Debezium) → Kafka → Stream Replayer → Shadow DB (new schema) → errors & metrics → React dashboard`
+`Production changes (or the traffic generator) → Debezium → Kafka → Stream Replayer → Shadow DB (new schema) → errors & metrics → pushed to the React dashboard`
 
 > **Note:** Debezium captures **row-level changes** (INSERT / UPDATE / DELETE), not the original SQL text. The Stream Replayer rebuilds equivalent SQL statements from these change events and executes them on the shadow database.
 
 ## ✨ Features
 
 ### Backend (`backend/`)
+- **Login and roles** — `POST /api/auth/login` returns a JWT token; every endpoint checks the role (**ADMIN** / **CLIENT**). Passwords are BCrypt-hashed; the replayer uses a service key.
 - **Sandboxes** — create, start, stop and delete isolated environments, each owned by a user.
 - **Shadow database containers** — PostgreSQL (`postgres:16-alpine`) and MySQL (`mysql:8.4`) containers started on demand with **Testcontainers**.
 - **Schema import** — upload a `.sql` file and run it against a sandbox container, with import status and history.
@@ -101,7 +102,8 @@ A database admin wants to **merge two tables** (`customers` and `customer_profil
 - **SQL execution** — run queries or migration scripts on a chosen container; returns columns, rows, row count, execution time and a message.
 - **Users and DataSources** — manage user accounts and external source databases, test connections, and bind a DataSource to a container.
 - **Migration risk analysis** — finds breaking operations in a script (DROP, RENAME, type changes, UPDATE/DELETE without WHERE, …). With **JSqlParser** and live column usage, dropping a **heavily queried column** is flagged as CRITICAL, with a suggested fix.
-- **Metrics and column usage** — the replayer reports every replay result and the columns it touched; the API serves the counters, recent SQL errors and per-column usage to the dashboard (in memory).
+- **Metrics and column usage** — the replayer reports every replay result and the columns it touched; the API serves the counters, recent SQL errors and per-column usage to the dashboard (in memory), and **pushes** changes over a WebSocket (`/ws/metrics`).
+- **Tables created automatically** — `schema.sql` runs at startup and creates whatever is missing.
 
 ### Stream Replayer (`replayer/`)
 - Reads **Debezium CDC events** from the MySQL pipeline (and ShadowBase's own JSON events) from Kafka.
@@ -110,7 +112,7 @@ A database admin wants to **merge two tables** (`customers` and `customer_profil
 - Configured with environment variables; runs as a jar or a Docker image.
 
 ### Frontend (`frontend/`)
-- **Login with two roles** — **Admin** (every page, plus a **Users** page to manage accounts) and **Client** (SQL Editor, Sandboxes, Dashboard). Demo accounts are shown on the login page.
+- **Login with two roles** — **Admin** (every page, plus a **Users** page to manage accounts) and **Client** (SQL Editor, Sandboxes, Dashboard). Checked by the backend (mock data off) or in the browser (mock data on). Demo accounts are shown on the login page.
 - **Sandboxes page** — create sandboxes, start / stop / delete them, add PostgreSQL containers, import a schema, seed data, and pick the active sandbox.
 - **SQL editor** — Monaco editor, container picker, **Ctrl+Enter** to run, **Apply Migration** with a safety confirmation, **Check Risk** (risky lines underlined, CRITICAL heavy-column warnings with suggested fixes), saved scripts, `.sql` import / export, layouts and focus mode.
 - **Dashboard** — CDC pipeline status, live replay metrics and error-rate chart, column-usage chart, and a terminal-style **SQL error console** — from the backend (live) or mock data.
@@ -227,7 +229,7 @@ Open **http://localhost:5173** and sign in. The login page shows the demo accoun
 
 ### 3. Run the backend
 
-1. Create a MySQL database called `shadowbase` (default login `root` / `root`, or set the variables in [Configuration](#️-configuration)).
+1. Create an empty MySQL database called `shadowbase` (default login `root` / `root`, or set the variables in [Configuration](#️-configuration)). The tables are created automatically when the backend starts.
 2. Make sure Docker Desktop is running.
 3. Start the backend:
 
@@ -236,13 +238,14 @@ cd backend
 ./mvnw spring-boot:run
 ```
 
-Backend runs at **http://localhost:8080**. See [Known Limitations](#️-known-limitations) for two setup steps that are still manual.
+Backend runs at **http://localhost:8080**. On the first start it creates the tables and the demo accounts (`admin@shadowbase.dev` / `admin123`, `client@shadowbase.dev` / `client123`).
 
 ### 4. Connect the frontend to the backend
 
 1. Start the frontend (`npm run dev`). The Vite dev server forwards every `/api` request to `http://localhost:8080`, so there are no CORS issues.
-2. Sign in as **admin**, open **Settings**, untick **Use mock data**, and choose or create a user.
-3. Open **Sandboxes**, create a sandbox, add a container, and click **Use in editor**.
+2. On the login page click **Use the real backend** (this turns mock data off), then sign in, e.g. as **admin**. The backend now checks your password and every request.
+3. For a live dashboard, open **Settings → Dashboard data source → Live from backend** (as admin). The dashboard then gets pushed updates over the WebSocket.
+4. Open **Sandboxes**, create a sandbox, add a container, and click **Use in editor**.
 
 ### 5. Run the Stream Replayer (optional)
 
@@ -255,7 +258,7 @@ mvn -B package -DskipTests
 java -jar target/replayer-1.0-SNAPSHOT.jar       # reads the Debezium topic and replays onto the active sandbox
 ```
 
-Insert a row into the CDC MySQL database and watch the Dashboard (mock data off). To send test events without MySQL, run `mvn compile exec:java` (ProducerMain) in a second terminal. Details: [replayer/README.md](replayer/README.md).
+Insert a row into the CDC MySQL database, or start the **traffic generator** for a steady stream of changes (`docker compose --env-file .\.env -f .\docker\debezium\docker-compose.yml --profile traffic up -d`, see [docker/README.md](docker/README.md#6-fake-production-traffic-optional)), and watch the Dashboard (mock data off). To send test events without MySQL, run `mvn compile exec:java` (ProducerMain) in a second terminal. Details: [replayer/README.md](replayer/README.md).
 
 ### Default ports
 
@@ -279,6 +282,11 @@ Insert a row into the CDC MySQL database and watch the Dashboard (mock data off)
 | `DB_URL` | `jdbc:mysql://localhost:3306/shadowbase` | Backend metadata database |
 | `DB_USERNAME` | `root` | MySQL user |
 | `DB_PASSWORD` | `root` | MySQL password |
+| `JWT_SECRET` | built-in dev value | Signs login tokens — **set your own (32+ characters)** anywhere shared |
+| `SHADOWBASE_SERVICE_KEY` | `shadowbase-local-dev-service-key` | Shared secret for the replayer (set the same value on both sides) |
+| `SHADOWBASE_DEMO_ACCOUNTS` | `true` | Create the demo admin / client accounts at startup |
+
+More backend settings (token lifetime, `SQL_INIT_MODE`, WebSocket origins): [backend/README.md → Configuration](backend/README.md#configuration).
 
 Uploads are limited to **10 MB**; data seeding uses batches of 500 rows (max 5000) and a 1-hour timeout.
 
@@ -391,7 +399,7 @@ The complete list, with request and response details, is in [backend/README.md](
 ## 🧪 Running Tests
 
 ```bash
-# Backend: 157 tests (5 need Docker and are skipped without it)
+# Backend: 175 tests (5 need Docker and are skipped without it)
 cd backend
 ./mvnw test
 
@@ -410,9 +418,9 @@ npm run build
 
 ## ⚠️ Known Limitations
 
-- **Security is not configured yet.** Spring Security is on the classpath with no configuration, so Spring Boot protects every endpoint with its default login (user `user`, password printed in the backend log at startup). The frontend does not send credentials, so with mock mode off its requests are rejected until a security configuration allows `/api/**`.
-- **Metadata tables are not created automatically.** `spring.jpa.hibernate.ddl-auto=none` and there is no schema script in the repo, so the MySQL tables must be created before the backend can store data.
-- **The frontend login is not real security.** Accounts and sessions are kept in the browser (localStorage), and the backend has no login endpoint or roles, so the admin / client split only changes what the UI shows.
+- **Development defaults for secrets.** `JWT_SECRET`, `SHADOWBASE_SERVICE_KEY` and the demo accounts work out of the box on one computer; change them (and set `SHADOWBASE_DEMO_ACCOUNTS=false`) anywhere shared.
+- **Roles, not ownership.** Clients can open any sandbox whose ID they know. There is no delete-user or change-password endpoint yet.
+- **Mock-mode logins** (mock data on) are checked in the browser only, which is fine for demos without a backend but is not security.
 - **Only the `customers` table is captured** by the CDC pipeline, and MySQL changes are replayed into **PostgreSQL** sandboxes, so MySQL-only syntax can fail there (it shows up as a replay error).
 - **Metrics, replay errors and column usage are kept in memory** by the backend, so they reset when it restarts.
 - **Multi-statement migrations:** a script is run with one JDBC `execute()` call. MySQL needs `allowMultiQueries=true` for several statements, and the statements are not wrapped in a transaction.
@@ -445,10 +453,10 @@ npm run build
 - [x] Export / import scripts, layout toggles, focus mode
 - [x] Frontend login with admin / client roles
 - [x] Automated tests + GitHub Actions CI for all three projects
-- [ ] Backend security: login API, roles, Spring Security configuration
-- [ ] Table creation script for the backend metadata database
-- [ ] Mock production traffic generator
-- [ ] WebSocket push for metrics (today the dashboard polls)
+- [x] Backend security: login API (JWT), roles, Spring Security configuration, replayer service key
+- [x] Table creation script for the backend metadata database (`schema.sql`, runs at startup)
+- [x] Mock production traffic generator (`docker compose --profile traffic`)
+- [x] WebSocket push for metrics (`/ws/metrics`, with polling as fallback)
 
 ## 👥 Team
 

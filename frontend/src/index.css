@@ -2289,3 +2289,14 @@ kbd {
 .no-access .small-button {
   text-decoration: none;
 }
+
+/* Login page: the "Use the real backend" / "Switch to mock data" link-style button. */
+.login-mode-switch {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent-text);
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}

@@ -2,11 +2,15 @@
 // Two tabs at the top choose the kind of account: Admin or Client. The account's role must
 // match the tab (an admin can't sign in on the Client tab, and the other way round).
 // After signing in you go back to the page you tried to open, or to the SQL Editor.
+// With mock data off, the backend checks the password (POST /api/auth/login); with mock data
+// on, it is checked in the browser. The switch at the bottom changes between the two, so you
+// are never locked out when the backend is down.
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../components/AuthProvider.jsx'
 import { useToast } from '../components/ToastProvider.jsx'
 import { DEMO_ACCOUNTS, HOME_PATH, canAccess } from '../services/auth.js'
+import { isMockMode, USE_MOCK_KEY } from '../services/api.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 
 // Text for each tab.
@@ -27,6 +31,7 @@ function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [useMock, setUseMock] = useState(isMockMode) // where the password is checked
 
   // Where to go after login: the page the user tried to open (App.jsx passes it in
   // "state.from"), if their role may open it; otherwise the SQL Editor.
@@ -41,6 +46,18 @@ function LoginPage() {
   // Switching tabs clears the old error message.
   function chooseTab(newRole) {
     setRole(newRole)
+    setError(null)
+  }
+
+  // Switches between the real backend and mock data (the same setting as on Settings).
+  function toggleMock() {
+    const next = !useMock
+    try {
+      localStorage.setItem(USE_MOCK_KEY, String(next))
+    } catch {
+      // storage blocked — the switch only lasts until a refresh
+    }
+    setUseMock(next)
     setError(null)
   }
 
@@ -140,7 +157,12 @@ function LoginPage() {
           </button>
         </div>
         <p className="login-note">
-          Sign-in is checked in this browser only (the backend has no login API yet).
+          {useMock
+            ? 'Mock data is on: sign-in is checked in this browser (no backend needed).'
+            : 'Signing in with the backend (mock data is off).'}{' '}
+          <button type="button" className="login-mode-switch" onClick={toggleMock}>
+            {useMock ? 'Use the real backend' : 'Switch to mock data'}
+          </button>
         </p>
       </div>
     </div>

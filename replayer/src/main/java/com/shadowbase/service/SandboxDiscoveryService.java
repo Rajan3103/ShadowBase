@@ -155,7 +155,8 @@ public class SandboxDiscoveryService {
 
     private JsonNode getJson(String url) {
         try {
-            HttpRequest request = HttpRequest.newBuilder()
+            // BackendAuth adds the service key header, so the secured backend accepts the call.
+            HttpRequest request = BackendAuth.newRequest()
                     .uri(URI.create(url))
                     .timeout(Duration.ofSeconds(3))
                     .GET()
