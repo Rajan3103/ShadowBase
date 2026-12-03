@@ -2,6 +2,7 @@ package com.shadowbase.main;
 
 import com.shadowbase.kafka.KafkaProducerService;
 import com.shadowbase.model.ShadowBaseMessage;
+import com.shadowbase.service.SandboxDiscoveryService;
 
 import java.util.List;
 
@@ -21,39 +22,49 @@ public class ProducerMain {
 
         KafkaProducerService producer = new KafkaProducerService();
 
-        String sandboxId = "073a3b7a";
+        String envSandboxId = System.getenv("SHADOWBASE_SANDBOX_ID");
+        String sandboxId;
+        if (args.length > 0 && !args[0].isBlank()) {
+            sandboxId = args[0];
+        } else if (envSandboxId != null && !envSandboxId.isBlank()) {
+            sandboxId = envSandboxId;
+        } else {
+            sandboxId = new SandboxDiscoveryService()
+                    .discoverActiveSandboxId()
+                    .orElse("073a3b7a");
+        }
 
-        // Build a realistic sequence of CDC events to replay
+        // Build a realistic sequence of CDC events for the customers table
         List<ShadowBaseMessage> messages = List.of(
 
                 new ShadowBaseMessage(
                         101,
                         "INSERT",
-                        "student",
-                        "101, 'Rohan', 20",
+                        "customers",
+                        "101, 'Rohan', 'rohan@shadowbase.dev'",
                         sandboxId
                 ),
 
                 new ShadowBaseMessage(
                         102,
                         "INSERT",
-                        "student",
-                        "102, 'Rajan', 21",
+                        "customers",
+                        "102, 'Rajan', 'rajan@shadowbase.dev'",
                         sandboxId
                 ),
 
                 new ShadowBaseMessage(
                         101,
                         "UPDATE",
-                        "student",
-                        "name = 'Rohan Naik', age = 21",
+                        "customers",
+                        "name = 'Rohan Naik', email = 'rohan.naik@shadowbase.dev'",
                         sandboxId
                 ),
 
                 new ShadowBaseMessage(
                         102,
                         "DELETE",
-                        "student",
+                        "customers",
                         null,
                         sandboxId
                 )

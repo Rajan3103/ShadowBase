@@ -2,8 +2,8 @@ package com.shadowbase.service;
 
 import com.shadowbase.model.ShadowBaseMessage;
 
+import java.net.http.HttpClient;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 
@@ -21,29 +21,43 @@ import java.sql.Statement;
 public class SqlReplayService {
 
     private final ReplayMetrics metrics;
+    private final SandboxConnectionService connectionService;
 
-    private final String databaseUrl;
-    private final String databaseUser;
-    private final String databasePassword;
+    record DbTarget(String jdbcUrl, String username, String password) {}
 
     public SqlReplayService() {
+        this(new SandboxConnectionService());
+    }
 
+    public SqlReplayService(SandboxConnectionService connectionService) {
         this.metrics = new ReplayMetrics();
+        this.connectionService = connectionService;
+    }
 
-        this.databaseUrl = getEnvironmentVariable(
-                "SHADOWBASE_DB_URL",
-                "jdbc:postgresql://localhost:5432/shadowbase"
-        );
+    SqlReplayService(
+            String backendUrl,
+            HttpClient httpClient,
+            String databaseUrl,
+            String databaseUser,
+            String databasePassword) {
+        this(backendUrl, httpClient, databaseUrl, databaseUser, databasePassword, null);
+    }
 
-        this.databaseUser = getEnvironmentVariable(
-                "SHADOWBASE_DB_USER",
-                "postgres"
-        );
-
-        this.databasePassword = getEnvironmentVariable(
-                "SHADOWBASE_DB_PASSWORD",
-                "postgres"
-        );
+    SqlReplayService(
+            String backendUrl,
+            HttpClient httpClient,
+            String databaseUrl,
+            String databaseUser,
+            String databasePassword,
+            SandboxDiscoveryService sandboxDiscoveryService) {
+        this(new SandboxConnectionService(
+                backendUrl,
+                httpClient,
+                databaseUrl,
+                databaseUser,
+                databasePassword,
+                sandboxDiscoveryService
+        ));
     }
 
     /**
@@ -75,12 +89,7 @@ public class SqlReplayService {
         System.out.println("Executing : " + sql);
 
         try (
-                Connection connection = DriverManager.getConnection(
-                        databaseUrl,
-                        databaseUser,
-                        databasePassword
-                );
-
+                Connection connection = connectionService.getConnection(message.getSandboxId());
                 Statement statement = connection.createStatement()
         ) {
 
@@ -106,7 +115,8 @@ public class SqlReplayService {
 
             ReplayResult result = ReplayResult.failure(
                     sql,
-                    exception.getMessage()
+                    exception.getMessage(),
+                    exception.getSQLState()
             );
 
             printMetrics();
@@ -156,6 +166,14 @@ public class SqlReplayService {
     }
 
     private String buildInsertSql(ShadowBaseMessage message) {
+        if (message.getColumns() != null && !message.getColumns().isEmpty()) {
+            return "INSERT INTO "
+                    + message.getTable()
+                    + " (" + String.join(", ", message.getColumns()) + ")"
+                    + " VALUES ("
+                    + message.getData()
+                    + ");";
+        }
         return "INSERT INTO "
                 + message.getTable()
                 + " VALUES ("
@@ -181,25 +199,13 @@ public class SqlReplayService {
                 + ";";
     }
 
-    /**
-     * Reads an environment variable, returning {@code defaultValue} when unset or blank.
-     *
-     * @param variableName the environment variable name
-     * @param defaultValue the fallback value
-     * @return the resolved value
-     */
-    private String getEnvironmentVariable(
-            String variableName,
-            String defaultValue
-    ) {
+    DbTarget resolveTarget(String sandboxId) throws SQLException {
+        SandboxConnectionService.DbTarget target = connectionService.resolveTarget(sandboxId);
+        return new DbTarget(target.jdbcUrl(), target.username(), target.password());
+    }
 
-        String value = System.getenv(variableName);
-
-        if (value == null || value.isBlank()) {
-            return defaultValue;
-        }
-
-        return value;
+    public SandboxConnectionService getConnectionService() {
+        return connectionService;
     }
 
     /** Prints the current replay metrics to stdout. */

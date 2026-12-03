@@ -8,6 +8,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * Orchestrates the full processing pipeline for each inbound Kafka message.
@@ -28,9 +31,14 @@ import java.time.format.DateTimeFormatter;
  */
 public class MessageProcessingService {
 
+    private static final int MAX_SEEN_EVENT_IDS = 10_000;
+
     private final SqlReplayService sqlReplayService;
     private final HttpClient httpClient;
     private final ColumnUsageReporter columnUsageReporter;
+    private final SandboxDiscoveryService sandboxDiscoveryService;
+    private final Set<String> processedEventIds =
+            Collections.synchronizedSet(new LinkedHashSet<>());
 
     private final String metricsUrl;
 
@@ -44,6 +52,7 @@ public class MessageProcessingService {
         this.httpClient = HttpClient.newHttpClient();
         this.metricsUrl = backendUrl + "/api/metrics/record";
         this.columnUsageReporter = new ColumnUsageReporter(httpClient, backendUrl);
+        this.sandboxDiscoveryService = new SandboxDiscoveryService();
     }
 
     /**
@@ -59,9 +68,19 @@ public class MessageProcessingService {
             HttpClient httpClient,
             ColumnUsageReporter columnUsageReporter,
             String backendUrl) {
+        this(sqlReplayService, httpClient, columnUsageReporter, null, backendUrl);
+    }
+
+    MessageProcessingService(
+            SqlReplayService sqlReplayService,
+            HttpClient httpClient,
+            ColumnUsageReporter columnUsageReporter,
+            SandboxDiscoveryService sandboxDiscoveryService,
+            String backendUrl) {
         this.sqlReplayService = sqlReplayService;
         this.httpClient = httpClient;
         this.columnUsageReporter = columnUsageReporter;
+        this.sandboxDiscoveryService = sandboxDiscoveryService;
         this.metricsUrl = backendUrl + "/api/metrics/record";
     }
 
@@ -72,10 +91,34 @@ public class MessageProcessingService {
      * @param message the CDC event consumed from Kafka
      */
     public void process(ShadowBaseMessage message) {
+        if (message == null) {
+            return;
+        }
+
+        if (isDuplicateEvent(message.getEventId())) {
+            System.out.println("[Idempotency] Skipping duplicate eventId: " + message.getEventId());
+            return;
+        }
+
+        if (isControlEvent(message.getEventType())) {
+            handleSandboxEvent(message);
+            return;
+        }
+
+        if ((message.getSandboxId() == null || message.getSandboxId().isBlank())
+                && sandboxDiscoveryService != null) {
+            sandboxDiscoveryService.discoverActiveSandboxId().ifPresent(message::setSandboxId);
+        }
 
         String timestamp = LocalDateTime.now().format(TIMESTAMP_FMT);
 
         System.out.println("\n----- Message Received @ " + timestamp + " -----");
+        if (message.getEventId() != null) {
+            System.out.println("Event ID  : " + message.getEventId());
+        }
+        if (message.getEventType() != null) {
+            System.out.println("Event Type: " + message.getEventType());
+        }
         System.out.println("ID        : " + message.getId());
         System.out.println("Sandbox ID: " + message.getSandboxId());
         System.out.println("Operation : " + message.getOperation());
@@ -92,6 +135,44 @@ public class MessageProcessingService {
         columnUsageReporter.report(message);
     }
 
+    private boolean isDuplicateEvent(String eventId) {
+        if (eventId == null || eventId.isBlank()) {
+            return false;
+        }
+        synchronized (processedEventIds) {
+            if (processedEventIds.contains(eventId)) {
+                return true;
+            }
+            processedEventIds.add(eventId);
+            if (processedEventIds.size() > MAX_SEEN_EVENT_IDS) {
+                var iterator = processedEventIds.iterator();
+                if (iterator.hasNext()) {
+                    iterator.next();
+                    iterator.remove();
+                }
+            }
+            return false;
+        }
+    }
+
+    private static boolean isControlEvent(String eventType) {
+        if (eventType == null || eventType.isBlank()) {
+            return false;
+        }
+        return switch (eventType.trim().toUpperCase()) {
+            case "SANDBOX_CREATED", "SANDBOX_STARTED", "SANDBOX_STOPPED", "SANDBOX_DELETED" -> true;
+            default -> false;
+        };
+    }
+
+    private void handleSandboxEvent(ShadowBaseMessage message) {
+        System.out.println("[SandboxEvent] " + message.getEventType()
+                + " for sandboxId=" + message.getSandboxId());
+        if (sqlReplayService != null && sqlReplayService.getConnectionService() != null) {
+            sqlReplayService.getConnectionService().invalidate(message.getSandboxId());
+        }
+    }
+
     /**
      * Sends the replay outcome to the backend metrics endpoint as a JSON payload.
      *
@@ -101,6 +182,13 @@ public class MessageProcessingService {
     private void sendMetricsToBackend(
             ShadowBaseMessage message,
             ReplayResult result) {
+
+        String sqlState = "";
+        if (!result.isSuccess()) {
+            sqlState = (result.getSqlState() != null && !result.getSqlState().isBlank())
+                    ? result.getSqlState()
+                    : "REPLAY_ERROR";
+        }
 
         String json = String.format(
                 """
@@ -115,7 +203,7 @@ public class MessageProcessingService {
                 result.isSuccess(),
                 escapeJson(message.getTable()),
                 escapeJson(message.getOperation()),
-                result.isSuccess() ? "" : "REPLAY_ERROR",
+                escapeJson(sqlState),
                 escapeJson(
                         result.isSuccess()
                                 ? "Replay successful"
