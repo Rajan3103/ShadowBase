@@ -61,7 +61,7 @@ jobs:
         run: echo "**Built app size (frontend/dist):** $(du -sh dist | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the built app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: frontend/dist # upload paths are from the repo root, not working-directory
@@ -69,7 +69,8 @@ jobs:
   # ---------------------------------------------------------------- backend
   # Runs all backend tests with Maven. Docker is already installed on GitHub's Ubuntu
   # runners, so the Testcontainers tests (real MySQL / PostgreSQL containers) run here too.
-  # Even if the tests fail, the last two steps still run (if: always()) so you can see why.
+  # Even if the tests fail, the last two steps still run (if: !cancelled()) so you can see why.
+  # (Not when the run is cancelled, e.g. by a newer push: then there is nothing to report.)
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 25 # container tests are slower, so give them more time
@@ -94,8 +95,8 @@ jobs:
 
       # Keep the raw reports so anyone can download them from the run page.
       - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }} # also after failed tests, but not when the run was cancelled
+        uses: actions/upload-artifact@v7
         with:
           name: backend-test-reports
           path: backend/target/surefire-reports/
@@ -104,7 +105,7 @@ jobs:
       # Writes the failing tests to the run's Summary page (readable without opening the log).
       # set +e: this step must never fail by itself, even if a command in it fails.
       - name: Test summary
-        if: always()
+        if: ${{ !cancelled() }} # also after failed tests, but not when the run was cancelled
         shell: bash
         run: |
           set +e
@@ -175,8 +176,8 @@ jobs:
         run: mvn -B test
 
       - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }} # also after failed tests, but not when the run was cancelled
+        uses: actions/upload-artifact@v7
         with:
           name: replayer-test-reports
           path: replayer/target/surefire-reports/
@@ -184,7 +185,7 @@ jobs:
 
       # Same summary as the backend job (see the comments there).
       - name: Test summary
-        if: always()
+        if: ${{ !cancelled() }} # also after failed tests, but not when the run was cancelled
         shell: bash
         run: |
           set +e
