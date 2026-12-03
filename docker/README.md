@@ -5,6 +5,7 @@ Docker setup for ShadowBase's **change data capture (CDC)** pipeline: a MySQL "p
 ```
 MySQL 8.4 (binlog, ROW format) → Debezium MySQL connector (Kafka Connect :8083) → Kafka topic
                                                    shadowbase_mysql.shadowbase_cdc.customers
+                                                                → replayer (not in Docker here) → sandbox PostgreSQL
 ```
 
 The SQL Editor's shadow databases are **not** started here: the [backend](../backend/README.md) starts those itself with Testcontainers.
@@ -121,6 +122,8 @@ docker exec -it shadowbase-mysql-cdc mysql -uroot -p -e "INSERT INTO shadowbase_
 
 You should see `[PASS] Matching INSERT event found in Kafka.`
 
+**Replay it onto a sandbox:** start the [replayer](../replayer/README.md#run-it) with `KAFKA_BOOTSTRAP_SERVERS=localhost:9094`. It reads this topic by default, replays each change on the active sandbox's database, and reports to the backend, so the Dashboard's counters and error console update.
+
 In the app, the **Dashboard → CDC pipeline** panel reads this connector status (through the frontend's `/connect` proxy, which forwards to port 8083). With mock data off, they show **RUNNING** in green.
 
 ## Stop the services
@@ -143,5 +146,4 @@ This keeps the MySQL data. `down -v` also deletes the `mysql_cdc_data` volume, s
 
 ## Known limitations
 
-- The [replayer](../replayer/README.md) does not read this topic yet. It reads its own `shadowbase-topic` with a simpler message format, so the end-to-end Debezium → replayer flow is still to be connected.
-- Only `shadowbase_cdc.customers` is captured (`table.include.list`).
+- Only `shadowbase_cdc.customers` is captured. To capture more tables, add them to `table.include.list` in `connector-config.json`, and add their topics to the replayer's `KAFKA_TOPICS`.

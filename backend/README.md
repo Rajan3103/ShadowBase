@@ -57,7 +57,12 @@ $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.x.x-hotspot"   # your
    mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS shadowbase;"
    ```
 
-3. Create the tables (see [Known limitations](#known-limitations)).
+3. Create the tables (see [Known limitations](#known-limitations)). For local development you can let Hibernate create them instead, by setting this before step 4 (it only affects that terminal):
+
+   ```powershell
+   $env:SPRING_JPA_HIBERNATE_DDL_AUTO = "update"
+   ```
+
 4. Start the backend:
 
    ```powershell
@@ -66,6 +71,15 @@ $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.x.x-hotspot"   # your
    ```
 
 The API runs at **http://localhost:8080**.
+
+**Troubleshooting**
+
+| Problem | Fix |
+|---|---|
+| `release version 25 not supported` | Maven is using an older JDK. Install JDK 25 and point `JAVA_HOME` to it (see Prerequisites) |
+| About 100 `cannot find symbol` errors for classes like `SchemaService` on **Windows** | Your folder is still called `Service` (capital S) from before it was renamed in git; Windows ignores the case, but the Java compiler doesn't. Fix it once: `cd src\main\java\com\shadowbase\backend; Rename-Item Service service_tmp; Rename-Item service_tmp service`. `git status` stays clean |
+| `No default constructor found` when the app starts | A `@Service` / `@Component` has several constructors and none is marked `@Autowired`. Mark the one Spring should use |
+| Every `/api` call returns **401** | Spring Security is active without a configuration (see Known limitations) |
 
 **Without a local MySQL:** `.\mvnw.cmd spring-boot:test-run` starts the app with `TestBackendApplication`, which uses a throw-away MySQL 8.4 container from Testcontainers (Docker must be running). Its data is lost when you stop the app.
 
@@ -202,7 +216,21 @@ cd backend
 .\mvnw.cmd test
 ```
 
-Docker must be running: some tests (for example `BackendApplicationTests` and `SchemaImportIntegrationTest`) start real MySQL / PostgreSQL containers. Tests cover the controllers, services (sandboxes, SQL execution, schema import, data sources, seeding, metrics, risk analysis, column usage) and the heap dump parser and algorithms.
+**157 tests.** They cover the controllers, the services (sandboxes, SQL execution, schema import, data sources, seeding, metrics, risk analysis, column usage) and the heap dump parser and algorithms.
+
+**5 of them need Docker** and are **skipped** when Docker isn't running (`Skipped: 5`). These start the real Spring application against a MySQL container (Testcontainers):
+
+| Test | Checks |
+|---|---|
+| `BackendApplicationTests` (2) | The whole application starts, and it can query MySQL |
+| `SchemaImportIntegrationTest` (1) | A `.sql` file is imported into a real PostgreSQL container |
+| `MigrationAnalysisWiringTest` (2) | Spring injects the usage tracker and the JSqlParser analysis, and dropping a heavily queried column gives `DROPPED_HEAVILY_QUERIED_COLUMN` |
+
+With Docker Desktop running, success looks like `Tests run: 157, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
+
+These are the only tests that catch **wiring** mistakes. For example, a `@Service` with two constructors and no `@Autowired` makes Spring fail with "No default constructor found". Unit tests create classes with `new`, so they never notice that.
+
+**CI:** GitHub Actions runs `mvn -B test` on every push and pull request (the **backend** job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)), with Docker, so all 157 run. If it fails, the run's **Summary** page lists each failing test class with its error, and the full reports can be downloaded as the **backend-test-reports** artifact.
 
 ## Folder structure
 
