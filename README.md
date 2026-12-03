@@ -62,25 +62,28 @@ A database admin wants to **merge two tables** (`customers` and `customer_profil
 ## ⚙️ How It Works
 
 ```
- ┌────────────────────┐   change events   ┌──────────────┐   ┌──────────────────────┐
- │ Production DB      │ ────────────────► │  Debezium    │──►│ Kafka                │
- │ (mock, PostgreSQL) │   (WAL / CDC)     │  (planned)   │   │ topic:               │
- └────────────────────┘                   └──────────────┘   │ shadowbase-topic     │
-                                                             └──────────┬───────────┘
-   (today: replayer/ProducerMain publishes sample events) ──────────────┤
-                                                                        ▼
-                                                             ┌──────────────────────┐
-                                                             │ Stream Replayer      │
-                                                             │ (replayer/, Java)    │
-                                                             └──────────┬───────────┘
-                                                                        │ replays SQL
-                                                                        ▼
- ┌────────────────────┐        REST          ┌──────────────────────────────────────┐
- │ React Developer UI │ ◄──────────────────► │ Spring Boot Backend (backend/)       │
- │ • Sandboxes        │                      │ • Sandboxes + Testcontainers DBs     │
- │ • Monaco SQL editor│   WebSocket          │ • Schema import + data seeding       │
- │ • Metrics + errors │ ◄ ─ ─ (planned) ─ ─  │ • Runs queries / migrations on shadow│
- └────────────────────┘                      └──────────────────────────────────────┘
+ ┌────────────────────┐   change events   ┌──────────────┐   ┌──────────────────────────────┐
+ │ Production DB      │ ────────────────► │  Debezium    │──►│ Kafka topic                  │
+ │ (MySQL 8.4, Docker)│   (binlog / CDC)  │  (Docker)    │   │ shadowbase_mysql.            │
+ └────────────────────┘                   └──────────────┘   │   shadowbase_cdc.customers   │
+                                                             └──────────────┬───────────────┘
+   (for testing: replayer/ProducerMain also publishes sample events) ───────┤
+                                                                            ▼
+                                                             ┌──────────────────────────────┐
+                                                             │ Stream Replayer (replayer/)  │
+                                                             │ finds the active sandbox via │
+                                                             │ the backend, replays the SQL │
+                                                             └───────┬──────────────┬───────┘
+                                                 replays SQL on      │              │ metrics, errors,
+                                                 the sandbox's DB    ▼              ▼ column usage
+ ┌────────────────────┐   REST (polling)    ┌──────────────────────────────────────────────┐
+ │ React Developer UI │ ◄─────────────────► │ Spring Boot Backend (backend/)               │
+ │ • Login (admin /   │                     │ • Sandboxes + Testcontainers shadow DBs      │
+ │   client)          │                     │ • Schema import + data seeding               │
+ │ • Monaco SQL editor│                     │ • Runs queries / migrations on the shadow DB │
+ │ • Risk check       │                     │ • Migration risk analysis (JSqlParser)       │
+ │ • Live dashboard   │                     │ • Metrics, replay errors, column usage       │
+ └────────────────────┘                     └──────────────────────────────────────────────┘
 ```
 
 **Flow in short:**
@@ -96,19 +99,23 @@ A database admin wants to **merge two tables** (`customers` and `customer_profil
 - **Schema import** — upload a `.sql` file and run it against a sandbox container, with import status and history.
 - **Data seeding** — background jobs that copy data from a registered DataSource into a shadow container, with validation, progress per table and cancellation.
 - **SQL execution** — run queries or migration scripts on a chosen container; returns columns, rows, row count, execution time and a message.
-- **Users and DataSources** — manage user accounts and external source databases, and bind a DataSource to a container.
+- **Users and DataSources** — manage user accounts and external source databases, test connections, and bind a DataSource to a container.
+- **Migration risk analysis** — finds breaking operations in a script (DROP, RENAME, type changes, UPDATE/DELETE without WHERE, …). With **JSqlParser** and live column usage, dropping a **heavily queried column** is flagged as CRITICAL, with a suggested fix.
+- **Metrics and column usage** — the replayer reports every replay result and the columns it touched; the API serves the counters, recent SQL errors and per-column usage to the dashboard (in memory).
 
 ### Stream Replayer (`replayer/`)
-- Kafka **producer** and **consumer** for ShadowBase change events (with the sandbox ID attached).
-- Validates each event and replays it as `INSERT` / `UPDATE` / `DELETE` SQL on a PostgreSQL shadow database.
-- Tracks replay metrics (replayed / failed).
+- Reads **Debezium CDC events** from the MySQL pipeline (and ShadowBase's own JSON events) from Kafka.
+- Finds the **active sandbox** through the backend and replays each change as `INSERT` / `UPDATE` / `DELETE` SQL on its PostgreSQL container.
+- Reports every result (metrics, SQL errors) and the columns used to the backend; skips duplicate events.
+- Configured with environment variables; runs as a jar or a Docker image.
 
 ### Frontend (`frontend/`)
-- **Sandboxes page** — create sandboxes, start / stop / delete them, add PostgreSQL containers, copy JDBC URLs, and pick the active sandbox.
-- **SQL editor** — Monaco editor with SQL highlighting, container picker, **Ctrl+Enter** to run, result table and summary, **Apply Migration** with an in-page safety confirmation, and a history of the last 20 scripts.
-- **Dashboard** — live cards for queries replayed, failed queries, error rate and status, an error-rate chart, and a terminal-style **SQL error console** with filters.
-- **Settings** — switch **mock mode** on or off and choose or create a user.
-- **Mock mode (on by default)** — the whole UI works without a backend, using realistic fake data.
+- **Login with two roles** — **Admin** (every page, plus a **Users** page to manage accounts) and **Client** (SQL Editor, Sandboxes, Dashboard). Demo accounts are shown on the login page.
+- **Sandboxes page** — create sandboxes, start / stop / delete them, add PostgreSQL containers, import a schema, seed data, and pick the active sandbox.
+- **SQL editor** — Monaco editor, container picker, **Ctrl+Enter** to run, **Apply Migration** with a safety confirmation, **Check Risk** (risky lines underlined, CRITICAL heavy-column warnings with suggested fixes), saved scripts, `.sql` import / export, layouts and focus mode.
+- **Dashboard** — CDC pipeline status, live replay metrics and error-rate chart, column-usage chart, and a terminal-style **SQL error console** — from the backend (live) or mock data.
+- **Data Sources** and **Settings** (admin) — test and link source databases; mock mode, dashboard data source and the heavy-column threshold.
+- **Mock mode (on by default)** — the whole UI works without a backend, using realistic fake data. Midnight Indigo dark theme.
 
 ## 🛠️ Tech Stack
 
@@ -121,14 +128,14 @@ A database admin wants to **merge two tables** (`customers` and `customer_profil
 | Shadow databases | PostgreSQL 16 and MySQL 8.4 via Testcontainers |
 | Message streaming | Apache Kafka (`kafka-clients` 4.3) |
 | Change Data Capture | Debezium MySQL Connector (Docker-based CDC setup) |
-| SQL analysis | JSqlParser *(planned, bonus)* |
-| Testing | JUnit 5 + Testcontainers |
+| SQL analysis | JSqlParser (migration risk, heavily queried columns) |
+| Testing | JUnit 5 + Mockito + Testcontainers (backend, replayer); Vitest + Testing Library (frontend) |
 | Frontend | React 19 + Vite 8 + React Router 7 |
 | Code editor | Monaco Editor (`@monaco-editor/react`) |
 | Charts | Recharts 3 |
 | HTTP client | Axios |
 | Containers | Docker |
-| Version control | Git + GitHub |
+| Version control / CI | Git + GitHub, GitHub Actions |
 
 ## 📁 Project Structure
 
@@ -145,24 +152,27 @@ ShadowBase/
 │   │   └── heap/                     # Heap-dump (HPROF) analysis APIs (experimental)
 │   ├── src/main/resources/application.properties
 │   └── pom.xml
-├── replayer/                         # Kafka producer / consumer + SQL replay (Java 25, Maven)
+├── replayer/                         # Kafka consumer + SQL replay (Java 21+, Maven)
 │   ├── src/main/java/com/shadowbase/
-│   │   ├── kafka/                    # KafkaConfig, producer and consumer services
-│   │   ├── main/                     # ProducerMain, ConsumerMain (entry points)
+│   │   ├── kafka/                    # KafkaConfig (env vars), producer and consumer services
+│   │   ├── main/                     # ConsumerMain (the replayer), ProducerMain (test events)
 │   │   ├── model/                    # ShadowBaseMessage (change event)
-│   │   └── service/                  # SqlReplayService, ReplayMetrics, ReplayResult
+│   │   └── service/                  # CdcEventParser, SqlReplayService, sandbox lookup, metrics + column-usage reporting
+│   ├── Dockerfile
 │   └── pom.xml
 ├── frontend/                         # React + Vite application
 │   ├── src/
-│   │   ├── components/               # Sidebar, SqlEditor, ResultsTable, SandboxCard, ErrorConsole
-│   │   ├── pages/                    # EditorPage, SandboxesPage, DashboardPage, SettingsPage
-│   │   ├── services/                 # api.js (REST + mock mode), metrics.js (live metrics + errors)
-│   │   ├── App.jsx                   # Layout and routes
+│   │   ├── components/               # Sidebar, SqlEditor, ErrorConsole, PipelineStatus, ColumnUsagePanel, AuthProvider, ...
+│   │   ├── pages/                    # Login, Editor, Sandboxes, DataSources, Dashboard, Users, Settings, NotFound
+│   │   ├── services/                 # api.js (REST + mock), metrics.js, migrationRisk.js, auth.js, scripts.js
+│   │   ├── test/                     # Test setup (Vitest); tests live in __tests__/ folders
+│   │   ├── App.jsx                   # Login gate, layout and routes
 │   │   └── index.css                 # All styles (Midnight Indigo theme)
-│   ├── vite.config.js                # Dev server, proxies /api to localhost:8080
+│   ├── vite.config.js                # Dev server (proxies /api → :8080, /connect → :8083) + test config
 │   └── package.json
 ├── docker/
 │   └── debezium/                     # MySQL + Debezium + Kafka CDC stack (docker-compose, connector, checks)
+├── .github/workflows/                # CI: ci.yml (frontend, backend, replayer) and replayer-ci.yml
 └── README.md
 ```
 
@@ -172,7 +182,7 @@ Each folder has its own README with setup, configuration and testing details:
 |---|---|
 | `backend/` | [backend/README.md](backend/README.md) – Spring Boot API, configuration, full endpoint list, tests |
 | `frontend/` | [frontend/README.md](frontend/README.md) – React UI, mock vs live mode, pages, browser storage |
-| `replayer/` | [replayer/README.md](replayer/README.md) – Kafka replayer, message format, run and test |
+| `replayer/` | [replayer/README.md](replayer/README.md) – Debezium / Kafka replayer, configuration, run (jar or Docker) and test |
 | `docker/` | [docker/README.md](docker/README.md) – CDC pipeline: start, prepare MySQL, register the connector |
 
 ## 🚀 Getting Started
@@ -181,7 +191,7 @@ Each folder has its own README with setup, configuration and testing details:
 
 | Tool | Version | Check with |
 |---|---|---|
-| Java JDK | 25 | `java -version` |
+| Java JDK | 25 (backend; the replayer needs 21+) | `java -version` |
 | Maven | 3.9+ (only for `replayer/`) | `mvn -version` |
 | Node.js | 20.19+ or 22.12+ | `node -v` |
 | Docker Desktop | latest | `docker --version` |
@@ -206,7 +216,14 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:5173**. **Mock mode** is on by default, so every page works with fake data.
+Open **http://localhost:5173** and sign in. The login page shows the demo accounts:
+
+| Role | Email | Password | Sees |
+|---|---|---|---|
+| Admin | `admin@shadowbase.dev` | `admin123` | Every page, plus Users, Data Sources and Settings |
+| Client | `client@shadowbase.dev` | `client123` | SQL Editor, Sandboxes and Dashboard |
+
+**Mock mode** is on by default, so every page works with fake data.
 
 ### 3. Run the backend
 
@@ -224,24 +241,21 @@ Backend runs at **http://localhost:8080**. See [Known Limitations](#️-known-li
 ### 4. Connect the frontend to the backend
 
 1. Start the frontend (`npm run dev`). The Vite dev server forwards every `/api` request to `http://localhost:8080`, so there are no CORS issues.
-2. Open **Settings**, untick **Use mock data**, and choose or create a user.
+2. Sign in as **admin**, open **Settings**, untick **Use mock data**, and choose or create a user.
 3. Open **Sandboxes**, create a sandbox, add a container, and click **Use in editor**.
 
 ### 5. Run the Stream Replayer (optional)
 
-The replayer needs a Kafka broker on `localhost:9092` and a PostgreSQL database to replay into. For example, start Kafka with Docker:
+For live shadow traffic, start the CDC pipeline ([docker/README.md](docker/README.md)), the backend, and a sandbox with a PostgreSQL container. Then start the replayer:
 
-```bash
-docker run -d --name kafka -p 9092:9092 apache/kafka:3.9.0
-```
-
-Then, in two terminals:
-
-```bash
+```powershell
 cd replayer
-mvn compile exec:java -Dexec.mainClass=com.shadowbase.main.ConsumerMain   # listens and replays
-mvn compile exec:java                                                      # ProducerMain: sends a sample event
+$env:KAFKA_BOOTSTRAP_SERVERS = "localhost:9094"   # the Docker Kafka's port for programs on your computer
+mvn -B package -DskipTests
+java -jar target/replayer-1.0-SNAPSHOT.jar       # reads the Debezium topic and replays onto the active sandbox
 ```
+
+Insert a row into the CDC MySQL database and watch the Dashboard (mock data off). To send test events without MySQL, run `mvn compile exec:java` (ProducerMain) in a second terminal. Details: [replayer/README.md](replayer/README.md).
 
 ### Default ports
 
@@ -250,7 +264,9 @@ mvn compile exec:java                                                      # Pro
 | React frontend (Vite) | 5173 |
 | Spring Boot backend | 8080 |
 | MySQL (backend metadata) | 3306 |
-| Kafka | 9092 |
+| Kafka (Docker CDC stack) | 9092 inside Docker, **9094** from your computer |
+| Kafka Connect / Debezium | 8083 |
+| MySQL (CDC "production" source) | 3309 |
 | PostgreSQL (replayer target) | 5432 |
 | Shadow databases | random (assigned by Testcontainers) |
 
@@ -266,25 +282,17 @@ mvn compile exec:java                                                      # Pro
 
 Uploads are limited to **10 MB**; data seeding uses batches of 500 rows (max 5000) and a 1-hour timeout.
 
-**Stream Replayer** (environment variables):
+**Stream Replayer** (environment variables; full list in [replayer/README.md](replayer/README.md#configuration)):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `SHADOWBASE_DB_URL` | `jdbc:postgresql://localhost:5432/shadowbase` | Database the events are replayed into |
-| `SHADOWBASE_DB_USER` | `postgres` | Database user |
-| `SHADOWBASE_DB_PASSWORD` | `postgres` | Database password |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka broker (use `localhost:9094` with the Docker CDC stack) |
+| `KAFKA_TOPICS` | `shadowbase-events,shadowbase-topic,shadowbase_mysql.shadowbase_cdc.customers` | Topics to replay |
+| `BACKEND_URL` | `http://localhost:8080` | Backend for sandbox lookup, metrics and column usage |
+| `SHADOWBASE_SANDBOX_ID` | *(none)* | Sandbox to replay into when an event has none |
+| `SHADOWBASE_DB_URL` / `_USER` / `_PASSWORD` | `jdbc:postgresql://localhost:5432/shadowbase`, `postgres`, `postgres` | Fallback database when no sandbox is found |
 
-Kafka settings are in `replayer/.../kafka/KafkaConfig.java`: broker `localhost:9092`, topic `shadowbase-topic`.
-
-**Frontend** (saved in the browser's localStorage from the UI):
-
-| Key | Purpose |
-|---|---|
-| `shadowbase.useMock` | Mock mode on / off (default on) |
-| `shadowbase.userId` | Current user |
-| `shadowbase.currentSandboxId` | Active sandbox for the editor and dashboard |
-| `shadowbase.currentContainerId` | Container the SQL editor runs against |
-| `shadowbase.queryHistory` | Last 20 scripts run in the editor |
+**Frontend:** settings, login session and accounts are saved in the browser's localStorage from the UI. See [frontend/README.md → Browser storage](frontend/README.md#browser-storage-localstorage).
 
 ## 📡 API Reference
 
@@ -360,31 +368,53 @@ Body: `{ sql, maxRows }` → `{ columns, rows, rowCount, executionTimeMs, messag
 | `GET` | `/api/heap-dumps/{snapshotId}/objects/{objectId}/retained-size` | Retained size of an object |
 | `GET` | `/api/heap-dumps/{snapshotId}/objects/{objectId}/reference-chain` | Reference chain to a GC root |
 
-**Planned:** `GET /api/metrics` and a WebSocket with `/topic/metrics` and `/topic/errors` for the live dashboard (the frontend currently uses mock data for these).
+**Migration analysis and column usage**
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/analysis/migration-risk` (also `/api/analysis`) | Check a script: `{ sql, heavilyQueriedThreshold? }` → risk counts and findings |
+| `GET` | `/api/analysis/column-usage?table=customers` | Recent query count per column of a table |
+| `POST` | `/api/analysis/column-usage` | Record usage: `{ table, column, count }` (sent by the replayer) |
+| `POST` | `/api/analysis/column-usage/reset` | Clear all usage |
+
+**Metrics** (the dashboard polls these)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/metrics` | `{ replayed, failed, errorRate, lastUpdatedTs }` |
+| `GET` | `/api/metrics/errors?limit=50` | Recent replay errors |
+| `POST` | `/api/metrics/record` | Record one replay result (sent by the replayer) |
+| `POST` | `/api/metrics/reset` | Reset the counters and errors |
+
+The complete list, with request and response details, is in [backend/README.md](backend/README.md#api-reference).
 
 ## 🧪 Running Tests
 
 ```bash
-# Backend (Docker must be running — tests start real containers)
+# Backend: 157 tests (5 need Docker and are skipped without it)
 cd backend
 ./mvnw test
 
-# Stream Replayer
+# Stream Replayer: unit tests (add -Dgroups=integration for the PostgreSQL test)
 cd replayer
-mvn test
+mvn -B test
 
-# Frontend: lint and production build
+# Frontend: lint, Vitest tests, production build
 cd frontend
 npm run lint
+npm test
 npm run build
 ```
+
+**CI:** GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs all three on every push and on pull requests to `main`: the frontend (lint, tests, build), the backend (with Docker, so all tests run), and the replayer. The badge at the top shows the result for `main`. When a job fails, the run's **Summary** page lists the failing tests, and the test reports can be downloaded as artifacts.
 
 ## ⚠️ Known Limitations
 
 - **Security is not configured yet.** Spring Security is on the classpath with no configuration, so Spring Boot protects every endpoint with its default login (user `user`, password printed in the backend log at startup). The frontend does not send credentials, so with mock mode off its requests are rejected until a security configuration allows `/api/**`.
 - **Metadata tables are not created automatically.** `spring.jpa.hibernate.ddl-auto=none` and there is no schema script in the repo, so the MySQL tables must be created before the backend can store data.
-- **End-to-end CDC replay integration is pending.** The Docker-based MySQL + Debezium + Kafka CDC pipeline is available and tested. Connecting this source pipeline to the complete production-to-shadow replay workflow remains pending.
-- **Live metrics and the error console use mock data** until the backend exposes metrics and errors.
+- **The frontend login is not real security.** Accounts and sessions are kept in the browser (localStorage), and the backend has no login endpoint or roles, so the admin / client split only changes what the UI shows.
+- **Only the `customers` table is captured** by the CDC pipeline, and MySQL changes are replayed into **PostgreSQL** sandboxes, so MySQL-only syntax can fail there (it shows up as a replay error).
+- **Metrics, replay errors and column usage are kept in memory** by the backend, so they reset when it restarts.
 - **Multi-statement migrations:** a script is run with one JDBC `execute()` call. MySQL needs `allowMultiQueries=true` for several statements, and the statements are not wrapped in a transaction.
 
 ## 🗓️ Development Roadmap
@@ -406,26 +436,28 @@ npm run build
 - [x] Kafka producer / consumer
 - [x] Stream Replayer (INSERT / UPDATE / DELETE replay + metrics)
 - [x] Docker-based MySQL → Debezium → Kafka CDC pipeline
-- [ ] Production-to-shadow CDC replay integration
-- [ ] Mock production DB + traffic generator
-- [ ] Metrics + errors API / WebSocket
-- [ ] Security configuration
-- [x] Monaco SQL editor (container picker, Ctrl+Enter, Apply Migration, history)
-- [x] Sandboxes management page
-- [x] Metrics dashboard *(mock data)*
-- [x] Live error console *(mock data)*
-- [ ] Connect dashboard and console to live backend data
-- [ ] Export scripts, layout toggles
-- [ ] JSqlParser analysis (bonus)
+- [x] Production-to-shadow CDC replay (Debezium events → replayer → sandbox PostgreSQL)
+- [x] Metrics, replay errors and column-usage APIs (polled by the dashboard)
+- [x] JSqlParser analysis: heavily queried dropped columns (bonus)
+- [x] Monaco SQL editor (container picker, Ctrl+Enter, Apply Migration, risk check, history)
+- [x] Sandboxes management page, Data Sources page
+- [x] Metrics dashboard and live error console (live or mock data)
+- [x] Export / import scripts, layout toggles, focus mode
+- [x] Frontend login with admin / client roles
+- [x] Automated tests + GitHub Actions CI for all three projects
+- [ ] Backend security: login API, roles, Spring Security configuration
+- [ ] Table creation script for the backend metadata database
+- [ ] Mock production traffic generator
+- [ ] WebSocket push for metrics (today the dashboard polls)
 
 ## 👥 Team
 
 | Name | Role | Main work | Branch |
 |---|---|---|---|
-| **Karthig Rajan S** | Team Lead + Frontend | React UI, Monaco editor, sandboxes page, dashboard, error console; repo and merge management | `Karthig_Rajan_S` |
+| **Karthig Rajan S** | Team Lead + Frontend | React UI, Monaco editor, risk check, dashboard, error console, login and roles, frontend tests, CI; repo and merge management | `Karthig_Rajan_S` |
 | **Yaswanth** | Backend – Sandboxes & APIs | Sandbox and container services, schema import, data seeding, SQL query, user and DataSource APIs | `yaswanth` |
 | **Koteeswari R** | Backend – Database Environments | MySQL Testcontainers environments and lifecycle, multi-database sandbox containers | `Koteeswari_R` |
-| **Rohan Naik** | Stream Replayer & Kafka | Kafka producer / consumer, event validation, SQL replay and metrics | `Rohan` |
+| **Rohan Naik** | Stream Replayer & Kafka | Kafka producer / consumer, Debezium event parsing, sandbox discovery, SQL replay, metrics and column-usage reporting | `Rohan` |
 
 ## 🤝 Contribution Rules
 
