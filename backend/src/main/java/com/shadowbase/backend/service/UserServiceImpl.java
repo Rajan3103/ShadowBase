@@ -4,10 +4,14 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.shadowbase.backend.Entity.User;
+import com.shadowbase.backend.Entity.UserRole;
 import com.shadowbase.backend.Exception.ResourceNotFoundException;
 import com.shadowbase.backend.Repository.UserRepository;
 import com.shadowbase.backend.dto.CreateUserRequest;
@@ -26,9 +30,19 @@ public class UserServiceImpl implements UserService {
     public static final String DEMO_USER_EMAIL = "demo@shadowbase.local";
 
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
+    /** For unit tests: uses a plain BCrypt encoder. */
     public UserServiceImpl(UserRepository userRepository) {
+        this(userRepository, new BCryptPasswordEncoder());
+    }
+
+    // Two constructors exist, so @Autowired tells Spring to use this one (with the shared
+    // PasswordEncoder bean from SecurityConfig). Passwords are always stored hashed.
+    @Autowired
+    public UserServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     /**
@@ -80,9 +94,11 @@ public class UserServiceImpl implements UserService {
                             ? request.getPassword()
                             : "shadowbase";
 
+                    // Never store the plain password: save its BCrypt hash.
                     User newUser = User.builder()
                             .emailId(email)
-                            .password(password)
+                            .password(passwordEncoder.encode(password))
+                            .role(parseRole(request.getRole()))
                             .build();
 
                     User saved = userRepository.save(newUser);
@@ -103,7 +119,8 @@ public class UserServiceImpl implements UserService {
                     User demoUser = User.builder()
                             .id(DEMO_USER_ID)
                             .emailId(DEMO_USER_EMAIL)
-                            .password("demo123")
+                            .password(passwordEncoder.encode("demo123"))
+                            .role(UserRole.CLIENT)
                             .build();
                     User saved = userRepository.save(demoUser);
                     log.info("Provisioned default demo user: {} (ID: {})", saved.getEmailId(), saved.getId());
@@ -111,10 +128,26 @@ public class UserServiceImpl implements UserService {
                 });
     }
 
+    /**
+     * Turns "admin" / "CLIENT" / null into a role. Empty means CLIENT; anything else is an error.
+     */
+    static UserRole parseRole(String role) {
+        if (role == null || role.isBlank()) {
+            return UserRole.CLIENT;
+        }
+        try {
+            return UserRole.valueOf(role.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Role must be ADMIN or CLIENT, not: " + role);
+        }
+    }
+
     private UserResponse toResponse(User user) {
+        UserRole role = user.getRole() != null ? user.getRole() : UserRole.CLIENT;
         return UserResponse.builder()
                 .id(user.getId())
                 .emailId(user.getEmailId())
+                .role(role.name())
                 .createdAt(user.getCreateAt())
                 .updatedAt(user.getUpdatedAt())
                 .build();

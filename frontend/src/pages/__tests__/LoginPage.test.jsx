@@ -92,6 +92,20 @@ describe('LoginPage', () => {
     const sidebar = within(await screen.findByRole('navigation', { name: 'Sidebar' }))
     expect(sidebar.getByRole('link', { name: 'SQL Editor' })).toHaveAttribute('aria-current', 'page')
   })
+
+  it('the switch at the bottom changes between mock data and the real backend', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<App />, { route: '/login' })
+
+    // setup.js turns mock data on.
+    expect(screen.getByText(/Mock data is on/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Use the real backend' }))
+    expect(localStorage.getItem('shadowbase.useMock')).toBe('false')
+    expect(screen.getByText(/Signing in with the backend/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Switch to mock data' }))
+    expect(localStorage.getItem('shadowbase.useMock')).toBe('true')
+  })
 })
 
 describe('role access', () => {

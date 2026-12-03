@@ -213,7 +213,8 @@ public class MessageProcessingService {
 
         try {
 
-            HttpRequest request = HttpRequest.newBuilder()
+            // BackendAuth adds the service key header, so the secured backend accepts the call.
+            HttpRequest request = BackendAuth.newRequest()
                     .uri(URI.create(metricsUrl))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json))

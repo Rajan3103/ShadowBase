@@ -6,8 +6,12 @@
 //   signedOut — true right after "Log out" in this tab, so the next login starts on the home
 //               page instead of going back to the previous user's page
 // The real work (checking passwords, saving the session) is in services/auth.js.
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+// If the backend answers 401 (the login token expired or is no longer valid), api.js fires
+// an event; we then log out and show a message, so the login page appears again.
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { getSession, login as loginService, logout as logoutService } from '../services/auth.js'
+import { UNAUTHORIZED_EVENT } from '../services/api.js'
+import { useToast } from './ToastProvider.jsx'
 
 const AuthContext = createContext({ user: null, signedOut: false, login: async () => null, logout: () => {} })
 
@@ -34,6 +38,21 @@ function AuthProvider({ children }) {
     setUser(null)
     setSignedOut(true)
   }, [])
+
+  // The backend said "not signed in" (401): the token expired or the backend was restarted
+  // with another secret. Only backend logins have a token, so local logins are left alone.
+  const toast = useToast()
+  useEffect(() => {
+    function handleUnauthorized() {
+      const session = getSession() // null if the token has expired
+      if (session && session.source !== 'server') return // a mock-mode login: not affected
+      logoutService()
+      setUser(null)
+      toast.error('Your session has ended. Please sign in again.')
+    }
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized)
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized)
+  }, [toast])
 
   // useMemo: only make a new object when something changed (fewer re-draws).
   const value = useMemo(() => ({ user, signedOut, login, logout }), [user, signedOut, login, logout])

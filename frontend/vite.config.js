@@ -13,6 +13,13 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
+      // "/ws/..." is the live-metrics WebSocket on the backend. ws: true forwards WebSocket
+      // connections too (not only normal requests).
+      '/ws': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+        ws: true,
+      },
       // "/connect/..." goes to Kafka Connect (Debezium) on port 8083, without "/connect":
       // /connect/connectors/x/status → http://localhost:8083/connectors/x/status
       '/connect': {

@@ -1,13 +1,31 @@
 // UsersPage.jsx — admins manage who can sign in (admin and client accounts).
-// Shows every account with its role, a form to add one, and a Delete button per account.
-// You can't delete your own account or the last admin (services/auth.js checks that too).
-// These are the frontend login accounts (see services/auth.js). The backend's user records
-// (used to own sandboxes) are still managed on the Settings page.
-import { useState } from 'react'
+// Shows every account with its role and a form to add one. Two modes, like the login:
+//   - Mock data off: the real backend accounts (GET / POST /api/users). The backend has no
+//     "delete user" endpoint yet, so there is no Delete button in this mode.
+//   - Mock data on: the browser's own accounts (services/auth.js), with Delete.
+//     You can't delete your own account or the last admin.
+import { useEffect, useState } from 'react'
 import { useAuth } from '../components/AuthProvider.jsx'
 import { useToast } from '../components/ToastProvider.jsx'
 import { listAccounts, addAccount, deleteAccount } from '../services/auth.js'
+import { isMockMode, listUsers, createUser, getErrorMessage } from '../services/api.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
+
+// Backend user { emailId, role: "ADMIN", createdAt } → the shape this page shows.
+function fromBackend(backendUser) {
+  return {
+    email: backendUser.emailId,
+    role: String(backendUser.role || 'CLIENT').toLowerCase(),
+    createdAt: backendUser.createdAt,
+  }
+}
+
+// The same checks as services/auth.js addAccount, used before calling the backend.
+function checkNewAccount(email, password) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter a valid email address.'
+  if (String(password || '').length < 6) return 'The password needs at least 6 characters.'
+  return null
+}
 
 // "2026-12-01T10:30:00.000Z" → a short local date, e.g. "1 Dec 2026".
 function formatDate(iso) {
@@ -22,12 +40,36 @@ function UsersPage() {
   const { user } = useAuth()
   const toast = useToast()
 
-  const [accounts, setAccounts] = useState(listAccounts)
+  // Read once when the page opens: which list we manage.
+  const [useBackend] = useState(() => !isMockMode())
+  const [accounts, setAccounts] = useState(() => (useBackend ? [] : listAccounts()))
+  const [isLoading, setIsLoading] = useState(useBackend)
+  const [reloadCount, setReloadCount] = useState(0) // +1 → load the backend list again
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState('client')
   const [error, setError] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
+
+  // Backend mode: load the accounts (again after each add). "cancelled" stops an old answer
+  // from changing the page after it closed.
+  useEffect(() => {
+    if (!useBackend) return
+    let cancelled = false
+    listUsers()
+      .then((users) => {
+        if (!cancelled) setAccounts(users.map(fromBackend))
+      })
+      .catch((err) => {
+        if (!cancelled) setError(`Could not load the accounts: ${getErrorMessage(err)}`)
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [useBackend, reloadCount])
 
   // Add an account, then reload the list and clear the form.
   async function handleAdd(event) {
@@ -35,13 +77,26 @@ function UsersPage() {
     setIsSaving(true)
     setError(null)
     try {
-      const created = await addAccount(email, password, role)
-      setAccounts(listAccounts())
+      let created
+      if (useBackend) {
+        const cleanEmail = email.trim().toLowerCase()
+        const problem = checkNewAccount(cleanEmail, password)
+        if (problem) throw new Error(problem)
+        // The backend returns the existing user for a known email, so check first.
+        if (accounts.some((a) => a.email === cleanEmail)) {
+          throw new Error(`An account for ${cleanEmail} already exists.`)
+        }
+        created = fromBackend(await createUser(cleanEmail, password, role.toUpperCase()))
+        setReloadCount((count) => count + 1)
+      } else {
+        created = await addAccount(email, password, role)
+        setAccounts(listAccounts())
+      }
       setEmail('')
       setPassword('')
       toast.success(`Added ${created.role} account ${created.email}`)
     } catch (err) {
-      setError(err.message)
+      setError(err.response ? getErrorMessage(err) : err.message)
     } finally {
       setIsSaving(false)
     }
@@ -66,8 +121,12 @@ function UsersPage() {
       <h2>Users</h2>
       <p className="card-meta">
         Who can sign in to ShadowBase. <strong>Admins</strong> see every page;{' '}
-        <strong>clients</strong> see the SQL Editor, Sandboxes and Dashboard.
+        <strong>clients</strong> see the SQL Editor, Sandboxes and Dashboard.{' '}
+        {useBackend
+          ? 'These are the backend accounts.'
+          : 'Mock data is on: these accounts live in this browser.'}
       </p>
+      {isLoading && <p className="card-meta">Loading accounts...</p>}
 
       {/* ---- The account list ---- */}
       <div className="users-table-wrap">
@@ -77,9 +136,12 @@ function UsersPage() {
               <th>Email</th>
               <th>Role</th>
               <th>Created</th>
-              <th>
-                <span className="visually-hidden">Actions</span>
-              </th>
+              {/* Delete only exists for browser accounts (mock mode) */}
+              {!useBackend && (
+                <th>
+                  <span className="visually-hidden">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -96,6 +158,7 @@ function UsersPage() {
                     <span className={`role-badge ${account.role}`}>{account.role}</span>
                   </td>
                   <td>{formatDate(account.createdAt)}</td>
+                  {!useBackend && (
                   <td>
                     <button
                       className="small-button"
@@ -107,6 +170,7 @@ function UsersPage() {
                       Delete
                     </button>
                   </td>
+                  )}
                 </tr>
               )
             })}

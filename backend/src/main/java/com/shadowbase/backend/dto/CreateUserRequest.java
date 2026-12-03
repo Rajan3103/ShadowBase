@@ -23,4 +23,9 @@ public class CreateUserRequest {
      * Account password. If omitted, a default password will be assigned.
      */
     private String password;
+
+    /**
+     * Optional role for the new user: "ADMIN" or "CLIENT" (default CLIENT).
+     */
+    private String role;
 }

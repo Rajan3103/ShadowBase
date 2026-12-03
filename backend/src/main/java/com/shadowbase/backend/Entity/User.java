@@ -7,9 +7,12 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -44,10 +47,19 @@ public class User {
     private String emailId;
 
     /**
-     * Hashed user account password.
+     * Hashed user account password (BCrypt). Older rows may still hold plain text; they are
+     * hashed the first time that user logs in (see AuthService).
      */
     @Column(name = "password", nullable = false)
     private String password;
+
+    /**
+     * What the user may do: ADMIN or CLIENT (see {@link UserRole}). New users are clients.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 20)
+    @Builder.Default
+    private UserRole role = UserRole.CLIENT;
 
     /**
      * Timestamp when the user account was registered.
@@ -62,4 +74,14 @@ public class User {
     @UpdateTimestamp
     @Column(nullable = true)
     private LocalDateTime updatedAt;
+
+    /**
+     * Safety net: a user saved without a role becomes a CLIENT (the column can't be empty).
+     */
+    @PrePersist
+    void defaultRole() {
+        if (role == null) {
+            role = UserRole.CLIENT;
+        }
+    }
 }

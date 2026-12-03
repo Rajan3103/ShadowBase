@@ -59,7 +59,13 @@ function getStatus(errorRate) {
 // The badge next to the title: text, colour class and (for the fallback) a tooltip.
 // "source" comes from the latest update; before the first update we use the setting.
 function getSourceBadge(source, reason) {
-  if (source === 'polling') return { label: 'Live', className: 'badge badge-green source-badge' }
+  // Live: pushed by the backend over a WebSocket, or asked for every 2 s (polling).
+  if (source === 'websocket') {
+    return { label: 'Live', className: 'badge badge-green source-badge', title: 'Pushed by the backend (WebSocket)' }
+  }
+  if (source === 'polling') {
+    return { label: 'Live (polling)', className: 'badge badge-green source-badge', title: 'WebSocket unavailable: asking the backend every 2 seconds' }
+  }
   if (source === 'mock-fallback') {
     return {
       label: 'Live unavailable – showing mock data',
@@ -162,8 +168,8 @@ function DashboardPage() {
 
   const status = latest ? getStatus(latest.errorRate) : null
   const badge = getSourceBadge(latest?.source ?? configuredSource, latest?.reason)
-  // The pulse dot shows only while live polling is working (and not paused).
-  const isLiveWorking = latest?.source === 'polling' && !isPaused
+  // The pulse dot shows only while live data is arriving (and not paused).
+  const isLiveWorking = (latest?.source === 'websocket' || latest?.source === 'polling') && !isPaused
 
   return (
     <div>

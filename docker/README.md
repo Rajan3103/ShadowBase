@@ -19,6 +19,7 @@ docker/
     ├── connector-config.json    # The Debezium MySQL connector "shadowbase-mysql-connector"
     ├── validate-config.ps1      # Checks the compose file and connector JSON
     ├── health-check.ps1         # Checks the containers, the Connect API and the connector
+    ├── traffic-generator.sh     # Fake production traffic (the optional "traffic-generator" service)
     └── verify-insert-event.ps1  # Checks that an INSERT reached the Kafka topic
 ```
 
@@ -29,6 +30,7 @@ docker/
 | Kafka (KRaft, no ZooKeeper) | `shadowbase-kafka` | `quay.io/debezium/kafka:3.7` | `9092`, `9094` |
 | Debezium Connect | `shadowbase-debezium` | `quay.io/debezium/connect:3.7` | `8083` |
 | MySQL (CDC source) | `shadowbase-mysql-cdc` | `mysql:8.4` | `3309` → 3306 |
+| Traffic generator *(optional, profile `traffic`)* | `shadowbase-traffic-generator` | `mysql:8.4` | — |
 
 - **Kafka:** containers use `kafka:9092`. Programs on your computer must use **`localhost:9094`**.
 - **MySQL:** binlog is on (`ROW` format, full row images). Database `shadowbase_cdc` is created on first start, and data is kept in the `mysql_cdc_data` volume.
@@ -126,6 +128,31 @@ You should see `[PASS] Matching INSERT event found in Kafka.`
 
 In the app, the **Dashboard → CDC pipeline** panel reads this connector status (through the frontend's `/connect` proxy, which forwards to port 8083). With mock data off, they show **RUNNING** in green.
 
+## 6. Fake production traffic (optional)
+
+Instead of inserting rows by hand, start the **traffic generator**. It behaves like a busy app: about every 2 seconds it changes `shadowbase_cdc.customers`. Roughly 60% of changes are INSERTs, 30% UPDATEs and 10% DELETEs, and it never deletes below 20 rows. Every change flows through Debezium → Kafka → [replayer](../replayer/README.md) → sandbox, and shows up on the Dashboard.
+
+```powershell
+docker compose --env-file .\.env -f .\docker\debezium\docker-compose.yml --profile traffic up -d
+docker logs -f shadowbase-traffic-generator          # [traffic] INSERT  Asha Iyer <asha.iyer42@example.com> ...
+docker compose --env-file .\.env -f .\docker\debezium\docker-compose.yml stop traffic-generator
+```
+
+It creates the `customers` table if needed. Settings (put them in `.env`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TRAFFIC_INTERVAL_SECONDS` | `2` | Pause between changes |
+| `TRAFFIC_COUNT` | `0` | Stop after this many changes (`0` = run until stopped) |
+
+Without `--profile traffic` the generator doesn't start, so the normal `up -d` stays unchanged.
+
+The **sandbox** needs a matching table for the replayed changes, for example (run it in the SQL Editor on the sandbox's PostgreSQL container):
+
+```sql
+CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(100), email VARCHAR(255));
+```
+
 ## Stop the services
 
 ```powershell
@@ -142,6 +169,7 @@ This keeps the MySQL data. `down -v` also deletes the `mysql_cdc_data` volume, s
 | Connector `FAILED`, "Access denied for user 'debezium'" | Do step 3, and register with the same password (step 4) |
 | Connector status gives 404 | It isn't registered yet: do step 4 |
 | A host program can't connect to Kafka | Use `localhost:9094` (not 9092) |
+| `traffic-generator` exits with `$'\r': command not found` | The script was saved with Windows line endings. `.gitattributes` keeps `*.sh` as LF; run `git rm --cached docker/debezium/traffic-generator.sh` then `git checkout -- docker/debezium/traffic-generator.sh`, or save it with LF in your editor |
 | `cd docker/debezium && docker compose up -d` fails | Windows PowerShell 5.1 has no `&&`, and the compose file needs the root `.env`: use the command in step 2 |
 
 ## Known limitations

@@ -67,6 +67,7 @@ Everything is set with **environment variables** (defaults in brackets):
 | `KAFKA_TOPIC` | `shadowbase-topic` | Topic `ProducerMain` writes to |
 | `KAFKA_GROUP_ID` | `shadowbase-consumer-group` | Consumer group |
 | `BACKEND_URL` | `http://localhost:8080` | Backend for sandbox lookup, metrics and column usage |
+| `SHADOWBASE_SERVICE_KEY` | `shadowbase-local-dev-service-key` | Sent as `X-ShadowBase-Service-Key` on every backend call. Must equal the backend's `SHADOWBASE_SERVICE_KEY` (same default), or the backend answers 401 |
 | `SHADOWBASE_SANDBOX_ID` | *(none)* | Replay into this sandbox when an event has no sandbox ID |
 | `SHADOWBASE_USER_ID` | *(none)* | Whose sandboxes the discovery looks at (default: the first user, then the demo user) |
 | `SHADOWBASE_DB_URL` | `jdbc:postgresql://localhost:5432/shadowbase` | Fallback database when no sandbox can be found |
@@ -124,6 +125,7 @@ mvn -B test "-Dgroups=integration"   # integration test: needs PostgreSQL (below
 | `SqlReplayServiceSandboxTest` | Choosing the sandbox database, SQL building |
 | `SandboxConnectionServiceTest`, `SandboxDiscoveryServiceTest` | Finding the sandbox via the backend, caching, fallbacks |
 | `ColumnUsageReporterTest` | Which columns are reported for INSERT / UPDATE / DELETE |
+| `BackendAuthTest` | Every backend request carries the service key |
 | `KafkaConsumerServiceTest`, `KafkaProducerServiceTest` | Valid messages are processed, empty (tombstone) and broken JSON are skipped; messages are published as JSON |
 | `ReplayerMetricsTest`, `ReplayerResultTest` | Counters and results |
 | `SqlReplayerServiceTest` *(tag `integration`)* | Real SQL on PostgreSQL at `localhost:5432/shadowbase` (`postgres` / `postgres`) |
@@ -153,6 +155,7 @@ replayer/
     │       ├── SandboxConnectionService.java# sandboxId → JDBC connection (via the backend, cached)
     │       ├── SandboxDiscoveryService.java # Find the active sandbox from the backend
     │       ├── ColumnUsageReporter.java     # POST column usage to the backend
+    │       ├── BackendAuth.java             # Adds the service key to every backend request
     │       ├── ReplayMetrics.java           # Success / failure counters
     │       └── ReplayResult.java            # Result of one replay
     └── test/java/com/shadowbase/            # JUnit tests (see above)
@@ -165,4 +168,4 @@ replayer/
 - Only the `customers` table is captured by the Debezium connector (see [docker/README.md](../docker/README.md)); more tables need `table.include.list` and `KAFKA_TOPICS` changes.
 - MySQL events are replayed into **PostgreSQL** sandboxes, so MySQL-only syntax or types can fail there. Those failures show up as replay errors on the dashboard.
 - Duplicate detection keeps `eventId`s **in memory**, so it resets when the replayer restarts.
-- The backend has no security configuration yet. If it rejects requests, sandbox discovery falls back to `SHADOWBASE_DB_URL` and metrics are not recorded (the replay itself still runs).
+- The backend is secured: the replayer signs its calls with `SHADOWBASE_SERVICE_KEY`. If the keys don't match, the backend answers 401. Sandbox discovery then falls back to `SHADOWBASE_DB_URL` and metrics are not recorded; the replay itself still runs.
