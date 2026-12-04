@@ -7,7 +7,7 @@
 //   5. replaces Monaco and Recharts' ResponsiveContainer with simple test versions
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { createElement, cloneElement, isValidElement, useEffect } from 'react'
+import { createElement, cloneElement, isValidElement, useEffect, useRef } from 'react'
 import { afterEach, beforeEach, vi } from 'vitest'
 
 // ---------- 2 + 3: start every test from the same clean state ----------
@@ -52,29 +52,54 @@ Object.defineProperty(navigator, 'clipboard', {
 //   - typing in it calls onChange(value), like Monaco does
 //   - on mount it calls onMount(fakeEditor, fakeMonaco) once
 vi.mock('@monaco-editor/react', () => {
-  // The few editor functions our code may call. They don't do anything real.
-  function makeFakeEditor() {
-    let text = ''
+  // The editor functions our pages call. They work on the textarea's current text, so
+  // getValue() / line counts are real; decorations, cursor moves and scrolling do nothing.
+  // getText: reads the textarea's latest text.
+  function makeFakeEditor(getText) {
+    const lines = () => getText().split('\n')
+    const model = {
+      getLineCount: () => lines().length,
+      getLineContent: (line) => lines()[line - 1] ?? '',
+      getLineMaxColumn: (line) => (lines()[line - 1] ?? '').length + 1,
+    }
     return {
-      getValue: () => text,
-      setValue: (value) => {
-        text = value
-      },
+      getValue: () => getText(),
+      setValue: () => {},
+      getModel: () => model,
+      revealLine: () => {},
       revealLineInCenter: () => {},
       setPosition: () => {},
       focus: () => {},
       deltaDecorations: () => [],
-      getModel: () => ({ getLineCount: () => 1 }),
+      // EditorPage underlines risky lines with a "decorations collection".
+      createDecorationsCollection: () => ({ set: () => {}, clear: () => {} }),
+      onDidChangeModelContent: () => ({ dispose: () => {} }),
+      executeEdits: () => true,
+      pushUndoStop: () => true,
       addCommand: () => {}, // SqlEditor registers Ctrl+Enter with this
     }
   }
-  // SqlEditor reads monaco.KeyMod / monaco.KeyCode to build the Ctrl+Enter shortcut.
-  const fakeMonaco = { KeyMod: { CtrlCmd: 2048 }, KeyCode: { Enter: 3 } }
+  // SqlEditor reads monaco.KeyMod / KeyCode; EditorPage builds monaco.Range objects.
+  // beforeMount (our colour theme) gets editor.defineTheme.
+  const fakeMonaco = {
+    KeyMod: { CtrlCmd: 2048 },
+    KeyCode: { Enter: 3 },
+    Range: class {
+      constructor(startLine, startColumn, endLine, endColumn) {
+        Object.assign(this, { startLine, startColumn, endLine, endColumn })
+      }
+    },
+    editor: { defineTheme: () => {} },
+  }
 
-  function FakeEditor({ value, onChange, onMount }) {
-    // Call onMount once, after the first render (like Monaco does when it has loaded).
+  function FakeEditor({ value, onChange, onMount, beforeMount }) {
+    // Keep the latest text where the fake editor can read it.
+    const textRef = useRef(value ?? '')
+    textRef.current = value ?? ''
+    // Call beforeMount / onMount once, after the first render (like Monaco when it has loaded).
     useEffect(() => {
-      onMount?.(makeFakeEditor(), fakeMonaco)
+      beforeMount?.(fakeMonaco)
+      onMount?.(makeFakeEditor(() => textRef.current), fakeMonaco)
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
     return createElement('textarea', {

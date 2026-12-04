@@ -1,19 +1,21 @@
 // UsersPage.jsx — admins manage who can sign in (admin and client accounts).
 // Shows every account with its role and a form to add one. Two modes, like the login:
-//   - Mock data off: the real backend accounts (GET / POST /api/users). The backend has no
-//     "delete user" endpoint yet, so there is no Delete button in this mode.
-//   - Mock data on: the browser's own accounts (services/auth.js), with Delete.
-//     You can't delete your own account or the last admin.
+//   - Mock data off: the real backend accounts (GET / POST / DELETE /api/users), plus
+//     "Reset password" (PUT /api/users/{id}/password).
+//   - Mock data on: the browser's own accounts (services/auth.js).
+// In both modes you can't delete your own account or the last admin. The backend also
+// refuses to delete a user who still owns sandboxes (its message is shown).
 import { useEffect, useState } from 'react'
 import { useAuth } from '../components/AuthProvider.jsx'
 import { useToast } from '../components/ToastProvider.jsx'
 import { listAccounts, addAccount, deleteAccount } from '../services/auth.js'
-import { isMockMode, listUsers, createUser, getErrorMessage } from '../services/api.js'
+import { isMockMode, listUsers, createUser, deleteUser, resetUserPassword, getErrorMessage } from '../services/api.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 
 // Backend user { emailId, role: "ADMIN", createdAt } → the shape this page shows.
 function fromBackend(backendUser) {
   return {
+    id: backendUser.id,
     email: backendUser.emailId,
     role: String(backendUser.role || 'CLIENT').toLowerCase(),
     createdAt: backendUser.createdAt,
@@ -103,14 +105,35 @@ function UsersPage() {
   }
 
   // Delete an account after the user confirms.
-  function handleDelete(account) {
+  async function handleDelete(account) {
     if (!window.confirm(`Delete the account ${account.email}?`)) return
     try {
-      deleteAccount(account.email)
-      setAccounts(listAccounts())
+      if (useBackend) {
+        await deleteUser(account.id)
+        setReloadCount((count) => count + 1)
+      } else {
+        deleteAccount(account.email)
+        setAccounts(listAccounts())
+      }
       toast.success(`Deleted ${account.email}`)
     } catch (err) {
-      toast.error(err.message)
+      toast.error(err.response ? getErrorMessage(err) : err.message)
+    }
+  }
+
+  // Backend accounts: set a new password for someone (e.g. they forgot theirs).
+  async function handleResetPassword(account) {
+    const newPassword = window.prompt(`New password for ${account.email} (at least 6 characters):`)
+    if (newPassword === null) return // Cancel
+    if (newPassword.length < 6) {
+      toast.error('The password needs at least 6 characters.')
+      return
+    }
+    try {
+      await resetUserPassword(account.id, newPassword)
+      toast.success(`Password of ${account.email} changed`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
     }
   }
 
@@ -136,12 +159,9 @@ function UsersPage() {
               <th>Email</th>
               <th>Role</th>
               <th>Created</th>
-              {/* Delete only exists for browser accounts (mock mode) */}
-              {!useBackend && (
-                <th>
-                  <span className="visually-hidden">Actions</span>
-                </th>
-              )}
+              <th>
+                <span className="visually-hidden">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -149,7 +169,7 @@ function UsersPage() {
               const isMe = account.email === user?.email
               const isLastAdmin = account.role === 'admin' && adminCount === 1
               return (
-                <tr key={account.email}>
+                <tr key={account.id || account.email}>
                   <td>
                     {account.email}
                     {isMe && <span className="users-you"> (you)</span>}
@@ -158,19 +178,28 @@ function UsersPage() {
                     <span className={`role-badge ${account.role}`}>{account.role}</span>
                   </td>
                   <td>{formatDate(account.createdAt)}</td>
-                  {!useBackend && (
                   <td>
-                    <button
-                      className="small-button"
-                      onClick={() => handleDelete(account)}
-                      disabled={isMe || isLastAdmin}
-                      title={isMe ? "You can't delete yourself" : isLastAdmin ? 'The last admin must stay' : ''}
-                      aria-label={`Delete ${account.email}`}
-                    >
-                      Delete
-                    </button>
+                    <div className="users-actions">
+                      {useBackend && (
+                        <button
+                          className="small-button"
+                          onClick={() => handleResetPassword(account)}
+                          aria-label={`Reset password of ${account.email}`}
+                        >
+                          Reset password
+                        </button>
+                      )}
+                      <button
+                        className="small-button"
+                        onClick={() => handleDelete(account)}
+                        disabled={isMe || isLastAdmin}
+                        title={isMe ? "You can't delete yourself" : isLastAdmin ? 'The last admin must stay' : ''}
+                        aria-label={`Delete ${account.email}`}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </td>
-                  )}
                 </tr>
               )
             })}

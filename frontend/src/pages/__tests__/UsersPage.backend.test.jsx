@@ -8,9 +8,11 @@ vi.mock('../../services/api.js', async (importOriginal) => ({
   ...(await importOriginal()),
   listUsers: vi.fn(),
   createUser: vi.fn(),
+  deleteUser: vi.fn(),
+  resetUserPassword: vi.fn(),
 }))
 
-import { listUsers, createUser } from '../../services/api.js'
+import { listUsers, createUser, deleteUser, resetUserPassword } from '../../services/api.js'
 import UsersPage from '../UsersPage.jsx'
 import { renderWithProviders } from '../../test/utils.jsx'
 
@@ -23,17 +25,60 @@ beforeEach(() => {
   localStorage.setItem('shadowbase.useMock', 'false')
   listUsers.mockReset().mockResolvedValue(backendUsers)
   createUser.mockReset().mockResolvedValue({ id: '3', emailId: 'priya@company.com', role: 'CLIENT' })
+  deleteUser.mockReset().mockResolvedValue(undefined)
+  resetUserPassword.mockReset().mockResolvedValue(undefined)
 })
 
 describe('UsersPage (backend accounts)', () => {
-  it('lists the backend accounts with their roles, without Delete buttons', async () => {
+  it('lists the backend accounts with their roles, Delete and Reset password', async () => {
     renderWithProviders(<UsersPage />, { route: '/users', role: 'admin' })
 
     const table = screen.getByRole('table')
     expect(await within(table).findByText('client@shadowbase.dev')).toBeInTheDocument()
     expect(within(table).getByText('admin')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete client@shadowbase.dev' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Reset password of client@shadowbase.dev' })).toBeInTheDocument()
+    // The signed-in admin can't delete themselves.
+    expect(screen.getByRole('button', { name: 'Delete admin@shadowbase.dev' })).toBeDisabled()
     expect(screen.getByText(/These are the backend accounts/)).toBeInTheDocument()
+  })
+
+  it('deletes a backend account after confirming', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderWithProviders(<UsersPage />, { route: '/users', role: 'admin' })
+    await screen.findByText('client@shadowbase.dev')
+
+    await user.click(screen.getByRole('button', { name: 'Delete client@shadowbase.dev' }))
+
+    expect(deleteUser).toHaveBeenCalledWith('2')
+    expect(listUsers).toHaveBeenCalledTimes(2) // reloaded
+    window.confirm.mockRestore()
+  })
+
+  it('shows the backend message when a delete is refused', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    deleteUser.mockRejectedValue({ response: { status: 409, data: { message: 'This user still owns sandboxes.' } } })
+    renderWithProviders(<UsersPage />, { route: '/users', role: 'admin' })
+    await screen.findByText('client@shadowbase.dev')
+
+    await user.click(screen.getByRole('button', { name: 'Delete client@shadowbase.dev' }))
+
+    expect(await screen.findByText('This user still owns sandboxes.')).toBeInTheDocument()
+    window.confirm.mockRestore()
+  })
+
+  it('resets a password with the new value typed in the prompt', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(window, 'prompt').mockReturnValue('brand-new-1')
+    renderWithProviders(<UsersPage />, { route: '/users', role: 'admin' })
+    await screen.findByText('client@shadowbase.dev')
+
+    await user.click(screen.getByRole('button', { name: 'Reset password of client@shadowbase.dev' }))
+
+    expect(resetUserPassword).toHaveBeenCalledWith('2', 'brand-new-1')
+    window.prompt.mockRestore()
   })
 
   it('creates an account on the backend with the chosen role', async () => {

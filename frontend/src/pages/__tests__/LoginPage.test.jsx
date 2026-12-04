@@ -35,6 +35,7 @@ describe('LoginPage', () => {
       'SQL Editor',
       'Sandboxes',
       'Dashboard',
+      'My account',
     ])
     expect(screen.getByText('client@shadowbase.dev')).toBeInTheDocument()
   })
@@ -114,9 +115,10 @@ describe('role access', () => {
     expect(screen.getByRole('heading', { name: 'Admins only' })).toBeInTheDocument()
   })
 
-  it('an admin sees the admin links and can open the Users page', () => {
+  it('an admin sees the admin links and can open the Users page', async () => {
     renderWithProviders(<App />, { route: '/users', role: 'admin' })
-    expect(screen.getByRole('heading', { name: 'Users', level: 2 })).toBeInTheDocument()
+    // The Users page is loaded lazily (its own file), so wait for it with findBy.
+    expect(await screen.findByRole('heading', { name: 'Users', level: 2 })).toBeInTheDocument()
     const sidebar = within(screen.getByRole('navigation', { name: 'Sidebar' }))
     expect(sidebar.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'SQL Editor',
@@ -125,6 +127,7 @@ describe('role access', () => {
       'Data Sources',
       'Users',
       'Settings',
+      'My account',
     ])
   })
 })

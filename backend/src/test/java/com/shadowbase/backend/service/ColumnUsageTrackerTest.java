@@ -67,6 +67,26 @@ class ColumnUsageTrackerTest {
     }
 
     @Test
+    void shouldExtractColumnsFromDeleteQuery() {
+        String query = "DELETE FROM sessions WHERE expired_at < NOW() AND user_id = 42";
+        tracker.recordQueryColumns(query);
+
+        assertEquals(1L, tracker.getQueryCount("sessions", "expired_at"));
+        assertEquals(1L, tracker.getQueryCount("sessions", "user_id"));
+    }
+
+    @Test
+    void shouldExtractColumnsFromJoinInSelect() {
+        String query = "SELECT o.amount FROM orders o JOIN customers c ON o.customer_id = c.id WHERE c.city = 'NY'";
+        tracker.recordQueryColumns(query);
+
+        assertEquals(1L, tracker.getQueryCount("orders", "amount"));
+        assertEquals(1L, tracker.getQueryCount("orders", "customer_id"));
+        assertEquals(1L, tracker.getQueryCount("customers", "id"));
+        assertEquals(1L, tracker.getQueryCount("customers", "city"));
+    }
+
+    @Test
     void shouldReturnTableColumnUsageMap() {
         tracker.recordColumnAccess("accounts", "balance", 20L);
         tracker.recordColumnAccess("accounts", "owner_id", 5L);
@@ -93,5 +113,35 @@ class ColumnUsageTrackerTest {
 
         assertEquals(5L, tracker.getQueryCount("users", "email"));
         assertEquals(5L, tracker.getQueryCount("USERS", "EMAIL"));
+    }
+
+    @Test
+    void shouldTrackTablesAndBatchUsage() {
+        Map<String, Map<String, Long>> batch = Map.of(
+                "customers", Map.of("email", 50L, "phone", 20L),
+                "orders", Map.of("amount", 80L)
+        );
+        tracker.recordBatchUsage(batch);
+
+        assertEquals(50L, tracker.getQueryCount("customers", "email"));
+        assertEquals(20L, tracker.getQueryCount("customers", "phone"));
+        assertEquals(80L, tracker.getQueryCount("orders", "amount"));
+
+        assertTrue(tracker.getTrackedTables().contains("customers"));
+        assertTrue(tracker.getTrackedTables().contains("orders"));
+
+        Map<String, Map<String, Long>> all = tracker.getAllColumnUsage();
+        assertEquals(2, all.size());
+        assertEquals(50L, all.get("customers").get("email"));
+    }
+
+    @Test
+    void shouldSeedDemoBaseline() {
+        ColumnUsageTrackerImpl seededTracker = new ColumnUsageTrackerImpl(10, true);
+        seededTracker.initDemoBaseline();
+
+        assertEquals(120L, seededTracker.getQueryCount("customers", "email"));
+        assertEquals(500L, seededTracker.getQueryCount("orders", "id"));
+        assertTrue(seededTracker.getTrackedTables().contains("customers"));
     }
 }

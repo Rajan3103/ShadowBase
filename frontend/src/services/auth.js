@@ -17,7 +17,7 @@
 //                         { email, role, loggedInAt, source: "local" | "server",
 //                           token?, expiresAt?, userId? }   (token etc. only for "server")
 // Local passwords are never saved as plain text: we save their SHA-256 "hash" (a fingerprint).
-import { isMockMode, loginRemote, SESSION_KEY, USER_ID_KEY } from './api.js'
+import { isMockMode, loginRemote, changeOwnPassword, SESSION_KEY, USER_ID_KEY } from './api.js'
 
 export const ACCOUNTS_KEY = 'shadowbase.accounts'
 export { SESSION_KEY }
@@ -54,6 +54,7 @@ export const PAGES = [
   { path: '/datasources', label: 'Data Sources', roles: ['admin'] },
   { path: '/users', label: 'Users', roles: ['admin'] },
   { path: '/settings', label: 'Settings', roles: ['admin'] },
+  { path: '/account', label: 'My account', roles: ['admin', 'client'] },
 ]
 
 // true if a user with this role may open this path. Unknown paths are allowed (they show 404).
@@ -143,6 +144,33 @@ export function deleteAccount(email) {
   if (!writeAccounts(accounts.filter((a) => a.email !== cleanEmail))) {
     throw new Error('Could not save (browser storage is blocked).')
   }
+}
+
+// Changes the signed-in user's own password.
+// Backend login → POST /api/auth/password (the backend checks the current password).
+// Mock-mode login → the browser account is updated here.
+export async function changePassword(currentPassword, newPassword) {
+  if (String(newPassword || '').length < 6) throw new Error('The new password needs at least 6 characters.')
+  if (newPassword === currentPassword) throw new Error('The new password must be different from the current one.')
+  const session = getSession()
+  if (!session) throw new Error('Please sign in again.')
+
+  if (session.source === 'server') {
+    try {
+      await changeOwnPassword(currentPassword, newPassword)
+    } catch (err) {
+      throw new Error(err?.response?.data?.message || 'Could not change the password.')
+    }
+    return
+  }
+
+  const accounts = readAccounts()
+  const account = accounts.find((a) => a.email === session.email)
+  if (!account || account.passwordHash !== (await hashPassword(currentPassword))) {
+    throw new Error('The current password is wrong.')
+  }
+  account.passwordHash = await hashPassword(newPassword)
+  if (!writeAccounts(accounts)) throw new Error('Could not save (browser storage is blocked).')
 }
 
 // ---------- Session (who is logged in) ----------

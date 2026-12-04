@@ -393,6 +393,30 @@ export async function createUser(emailId, password, role) {
   return response.data
 }
 
+// DELETE /api/users/{id} — delete a user (admins). The backend refuses yourself, the last
+// admin, and users who still own sandboxes (with a message).
+export async function deleteUser(id) {
+  if (isMockMode()) {
+    await wait(MOCK_DELAY)
+    return
+  }
+  await http.delete(`/api/users/${id}`)
+}
+
+// PUT /api/users/{id}/password — set a new password for a user (admins).
+export async function resetUserPassword(id, newPassword) {
+  if (isMockMode()) {
+    await wait(MOCK_DELAY)
+    return
+  }
+  await http.put(`/api/users/${id}/password`, { newPassword })
+}
+
+// POST /api/auth/password — change your own password (the current one must be right).
+export async function changeOwnPassword(currentPassword, newPassword) {
+  await http.post('/api/auth/password', { currentPassword, newPassword })
+}
+
 // GET /api/users/demo — fetch or create the default demo user.
 export async function getDemoUser() {
   if (isMockMode()) {
@@ -609,16 +633,6 @@ export async function getTrackedTables() {
   }
   const response = await http.get('/api/analysis/column-usage/tables')
   return Array.isArray(response.data) ? response.data : []
-}
-
-// GET /api/analysis/column-usage (no table) → { customers: { email: 120 }, orders: { ... } }
-export async function getAllColumnUsage() {
-  if (isMockMode()) {
-    await wait(MOCK_DELAY)
-    return copy(mockColumnUsage)
-  }
-  const response = await http.get('/api/analysis/column-usage')
-  return response.data || {}
 }
 
 // POST /api/analysis/column-usage — records that a column was used "count" times.

@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.shadowbase.backend.dto.CreateUserRequest;
+import com.shadowbase.backend.dto.ChangePasswordRequest;
+import com.shadowbase.backend.security.CurrentUser;
 import com.shadowbase.backend.dto.UserResponse;
 import com.shadowbase.backend.service.UserService;
 
@@ -76,5 +80,23 @@ public class UserController {
     @GetMapping("/demo")
     public ResponseEntity<UserResponse> getDemoUser() {
         return ResponseEntity.ok(userService.getOrCreateDemoUser());
+    }
+
+    /**
+     * Deletes a user (admins only, see SecurityConfig). Not yourself, not the last admin, and
+     * not a user who still owns sandboxes (409 with a message).
+     */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteUser(@PathVariable("id") UUID id) {
+        userService.deleteUser(id, CurrentUser.userId().orElse(null));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Sets a new password for a user (admins only): { "newPassword": "..." }. */
+    @PutMapping("/{id}/password")
+    public ResponseEntity<Void> resetPassword(@PathVariable("id") UUID id,
+                                              @RequestBody ChangePasswordRequest request) {
+        userService.resetPassword(id, request != null ? request.getNewPassword() : null);
+        return ResponseEntity.noContent().build();
     }
 }

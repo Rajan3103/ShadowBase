@@ -64,6 +64,7 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtDecoder jwtDecoder,
+            SandboxAccessRules sandboxAccess,
             @Value("${shadowbase.security.service-key:}") String serviceKey) throws Exception {
 
         if (serviceKey == null || serviceKey.isBlank()) {
@@ -78,6 +79,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/ping").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
+                // API documentation (Swagger UI). Reading the docs is open; calling a protected
+                // endpoint from Swagger still needs a token ("Authorize" button).
+                .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                 // The WebSocket checks the token itself (browsers can't send headers there):
                 // see JwtHandshakeInterceptor.
                 .requestMatchers("/ws/**").permitAll()
@@ -87,13 +92,20 @@ public class SecurityConfig {
                 .requestMatchers("/api/datasources", "/api/datasources/**").hasRole(ADMIN)
                 .requestMatchers("/api/sandboxes/*/containers/*/datasource", "/api/sandboxes/*/containers/*/datasource/**").hasRole(ADMIN)
                 .requestMatchers(HttpMethod.POST, "/api/users").hasRole(ADMIN)
+                .requestMatchers(HttpMethod.DELETE, "/api/users/*").hasRole(ADMIN)
+                .requestMatchers(HttpMethod.PUT, "/api/users/*/password").hasRole(ADMIN)
                 .requestMatchers("/api/heap-dumps/**").hasRole(ADMIN)
 
                 // ---- What the replayer may do (plus people, where the UI needs it) ----
                 .requestMatchers(HttpMethod.POST, "/api/metrics/record").hasAnyRole(SERVICE, ADMIN)
-                .requestMatchers(HttpMethod.POST, "/api/analysis/column-usage").hasAnyRole(SERVICE, ADMIN, CLIENT)
+                .requestMatchers(HttpMethod.POST, "/api/analysis/column-usage", "/api/analysis/column-usage/batch").hasAnyRole(SERVICE, ADMIN, CLIENT)
                 .requestMatchers(HttpMethod.GET, "/api/users", "/api/users/**").hasAnyRole(SERVICE, ADMIN, CLIENT)
-                .requestMatchers(HttpMethod.GET, "/api/sandboxes/**").hasAnyRole(SERVICE, ADMIN, CLIENT)
+
+                // ---- Sandboxes: clients only their own (see SandboxAccessRules) ----
+                // Admins: all. Replayer: read only. Clients: sandboxes whose owner is the user
+                // in their login token (otherwise 403).
+                .requestMatchers("/api/sandboxes/user/{userId}").access(sandboxAccess.ownSandboxList())
+                .requestMatchers("/api/sandboxes/{sandboxId}", "/api/sandboxes/{sandboxId}/**").access(sandboxAccess.ownSandbox())
 
                 // ---- Everything else under /api: any signed-in person ----
                 .requestMatchers("/api/**").hasAnyRole(ADMIN, CLIENT)

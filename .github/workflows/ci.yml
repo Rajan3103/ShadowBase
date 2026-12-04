@@ -1,8 +1,10 @@
 # ci.yml — GitHub Actions "Continuous Integration" for the whole repository.
-# Every push (any branch) and every pull request to main runs three jobs at the same time:
+# Every push (any branch) and every pull request to main runs four jobs at the same time:
 #   frontend — lint, tests and build of the React app
 #   backend  — the Spring Boot tests (Maven, Java 25, Testcontainers)
 #   replayer — the replayer's JUnit tests (Maven, Java 25, with a PostgreSQL container)
+#   docker   — builds the three Docker images and checks the docker-compose files
+# (The full end-to-end run of the whole stack is a separate, manual workflow: e2e.yml.)
 # Results appear in the "Actions" tab on GitHub and as a check on each pull request.
 #
 # When a Java test fails, you don't need to read the whole log:
@@ -214,3 +216,35 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           exit 0
+
+  # ---------------------------------------------------------------- docker
+  # Makes sure the Docker setup still works: every Dockerfile builds, and the compose files
+  # (the root one for the full stack, and docker/debezium's) are valid.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      # Compose needs these variables to read the files (the values don't matter here).
+      - name: Check the compose files
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-password
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker/debezium/docker-compose.yml config --quiet
+          docker compose -f docker-compose.yml --profile traffic config --services
+
+      - name: Build the backend image
+        run: docker build -t shadowbase-backend ./backend
+
+      - name: Build the replayer image
+        run: docker build -t shadowbase-replayer ./replayer
+
+      - name: Build the frontend image
+        run: docker build -t shadowbase-frontend ./frontend
+
+      # The Nginx settings are checked by Nginx itself (inside the image that was just built).
+      - name: Check the Nginx configuration
+        run: docker run --rm --add-host backend:127.0.0.1 --add-host connect:127.0.0.1 shadowbase-frontend nginx -t

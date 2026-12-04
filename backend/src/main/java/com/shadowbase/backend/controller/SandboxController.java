@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.shadowbase.backend.dto.ContainerResponse;
 import com.shadowbase.backend.dto.CreateContainerRequest;
 import com.shadowbase.backend.dto.CreateSandboxRequest;
+import com.shadowbase.backend.security.CurrentUser;
 import com.shadowbase.backend.dto.SandboxResponse;
 import com.shadowbase.backend.service.SandboxService;
 
@@ -51,6 +52,9 @@ public class SandboxController {
     @PostMapping
     public ResponseEntity<SandboxResponse> createSandbox(
             @RequestBody CreateSandboxRequest request) {
+        // A client always creates sandboxes for themselves (the user in their login token),
+        // whatever userId the request names. Admins may create one for any user.
+        CurrentUser.clientUserId().ifPresent(request::setUserId);
 
         log.info("REST request to create sandbox: {}", request.getName());
         SandboxResponse response = sandboxService.createSandbox(request);

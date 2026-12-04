@@ -74,7 +74,7 @@ public class AuthService {
     }
 
     /** BCrypt hashes look like "$2a$10$..." (or $2b$ / $2y$). */
-    static boolean isBcryptHash(String value) {
+    public static boolean isBcryptHash(String value) {
         return value.length() == 60 && value.matches("^\\$2[aby]\\$\\d{2}\\$.*");
     }
 }

@@ -1,0 +1,107 @@
+# docker-compose.yml — the WHOLE ShadowBase system with one command (repository root):
+#
+#   Copy-Item .env.example .env        # first time: then edit the passwords in .env
+#   docker compose up -d --build       # build and start everything
+#   docker compose --profile traffic up -d   # ...also start the fake production traffic
+#
+# Then open http://localhost:3000 (frontend). Sign in with admin@shadowbase.dev / admin123.
+#
+# What runs:
+#   from docker/debezium/docker-compose.yml (included below):
+#     kafka, connect (Debezium), mysql-cdc (the "production" database), connector-init,
+#     traffic-generator (only with --profile traffic)
+#   defined here:
+#     metadata-mysql  MySQL for the backend's own tables (users, sandboxes, ...)
+#     backend         Spring Boot API              → http://localhost:8080 (Swagger: /swagger-ui.html)
+#     replayer        Kafka → sandbox replayer
+#     frontend        React app served by Nginx    → http://localhost:3000
+#
+# The backend creates each sandbox's database as a Docker container (Testcontainers), so it gets
+# the Docker socket. Those containers publish ports on your computer; the backend and the
+# replayer reach them through "host.docker.internal".
+
+include:
+  - docker/debezium/docker-compose.yml
+
+services:
+  # ---- The backend's own database (users, sandboxes, containers, seeding jobs, ...) ----
+  metadata-mysql:
+    image: mysql:8.4
+    container_name: shadowbase-metadata-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: shadowbase
+    ports:
+      - "3307:3306" # 3306 is often taken by a MySQL already installed on the computer
+    volumes:
+      - metadata_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ---- Spring Boot API ----
+  backend:
+    build: ./backend
+    container_name: shadowbase-backend
+    # Runs as root only so it may use the Docker socket below (to start sandbox containers).
+    user: "0:0"
+    environment:
+      DB_URL: jdbc:mysql://metadata-mysql:3306/shadowbase
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      # Login tokens and the replayer's key. Set your own values in .env anywhere shared.
+      JWT_SECRET: ${JWT_SECRET:-shadowbase-docker-dev-jwt-secret-change-me-0123456789}
+      SHADOWBASE_SERVICE_KEY: ${SHADOWBASE_SERVICE_KEY:-shadowbase-local-dev-service-key}
+      SHADOWBASE_DEMO_ACCOUNTS: ${SHADOWBASE_DEMO_ACCOUNTS:-true}
+      # The frontend is on :3000; let its pages open the live-metrics WebSocket.
+      WEBSOCKET_ALLOWED_ORIGINS: http://localhost:*,http://127.0.0.1:*
+      # Sandbox containers are started next to this one; reach their ports via the host.
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # needed on Linux; Docker Desktop has it already
+    ports:
+      - "8080:8080"
+    depends_on:
+      metadata-mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 40s
+
+  # ---- Kafka → sandbox replayer ----
+  replayer:
+    build: ./replayer
+    container_name: shadowbase-replayer
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      BACKEND_URL: http://backend:8080
+      SHADOWBASE_SERVICE_KEY: ${SHADOWBASE_SERVICE_KEY:-shadowbase-local-dev-service-key}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      kafka:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    restart: on-failure
+
+  # ---- React app (Nginx) ----
+  frontend:
+    build: ./frontend
+    container_name: shadowbase-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_started
+
+volumes:
+  metadata_data:

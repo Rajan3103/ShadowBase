@@ -54,6 +54,8 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       MYSQL_DATABASE: shadowbase_cdc
+      # Password of the "debezium" user created by init/01-debezium-user.sh (first start only).
+      DEBEZIUM_DB_PASSWORD: ${DEBEZIUM_DB_PASSWORD:-shadowbase-debezium-dev}
     command:
       - "--server-id=223344"
       - "--log-bin=mysql-bin"
@@ -61,12 +63,33 @@ services:
       - "--binlog-row-image=FULL"
     volumes:
       - mysql_cdc_data:/var/lib/mysql
+      # Scripts here run once, when the data volume is empty: create the debezium user + table.
+      - ./init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 30s
+
+  # Registers the Debezium connector once Kafka Connect is up (fills in the password),
+  # then exits. Safe to run again: an existing connector is updated instead.
+  connector-init:
+    image: curlimages/curl:8.11.1
+    container_name: shadowbase-connector-init
+    entrypoint: ["sh", "/scripts/register-connector.sh"]
+    environment:
+      CONNECT_URL: http://connect:8083
+      DEBEZIUM_DB_PASSWORD: ${DEBEZIUM_DB_PASSWORD:-shadowbase-debezium-dev}
+    volumes:
+      - ./register-connector.sh:/scripts/register-connector.sh:ro
+      - ./connector-config.json:/config/connector-config.json:ro
+    depends_on:
+      connect:
+        condition: service_healthy
+      mysql-cdc:
+        condition: service_healthy
+    restart: "no"
 
   # Fake production traffic: keeps inserting / updating / deleting rows in
   # shadowbase_cdc.customers, so Debezium -> Kafka -> replayer -> dashboard always has data.
