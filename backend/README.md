@@ -70,6 +70,8 @@ $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.x.x-hotspot"   # your
 
 The API runs at **http://localhost:8080**. On the first start it creates the tables and the demo accounts **admin@shadowbase.dev / admin123** and **client@shadowbase.dev / client123** (see the log).
 
+Swagger UI (API documentation you can try out in the browser): **http://localhost:8080/swagger-ui.html**. Click **Authorize** and paste a login token to call protected endpoints.
+
 Quick check (PowerShell):
 
 ```powershell
@@ -146,6 +148,12 @@ Every request is checked by `security/SecurityConfig.java`:
 ## API reference
 
 Errors return `{ timestamp, status, error, message }`.
+
+### Health check
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/health` | Returns `{ status: "UP" }` (used by frontend status indicator and liveness checks) |
 
 ### Sandboxes and containers
 

@@ -73,7 +73,7 @@ public class PostgresContainerService {
     @Autowired
     public PostgresContainerService(
             ContainerRepository containerRepository,
-            DatasourceRepository datasourceRepository) {
+            @org.springframework.beans.factory.annotation.Autowired(required = false) DatasourceRepository datasourceRepository) {
         this.containerRepository = containerRepository;
         this.datasourceRepository = datasourceRepository;
     }
