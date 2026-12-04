@@ -1,14 +1,14 @@
-// SettingsPage.jsx — lets the user switch mock mode on/off and select/create a user ID.
+// SettingsPage.jsx — lets an admin switch mock mode on/off and choose whose sandboxes to view.
 // It also picks where the Dashboard gets its numbers (mock or live from the backend), and the
 // "heavily queried" threshold used by the migration risk check and the column usage chart.
 // All settings are saved in the browser (localStorage), so they survive a page refresh.
-import { useEffect, useState } from 'react'
+// (New accounts are added on the Users page; signing in selects your own user automatically.)
+import { useEffect, useRef, useState } from 'react'
 import {
   isMockMode,
   USE_MOCK_KEY,
   USER_ID_KEY,
   listUsers,
-  createUser,
   getDemoUser,
   DEMO_USER_ID,
   getErrorMessage,
@@ -45,12 +45,10 @@ function SettingsPage() {
   const [heavyThreshold, setHeavyThreshold] = useState(() => String(getHeavyThreshold()))
   const [thresholdError, setThresholdError] = useState(null)
   const [users, setUsers] = useState([])
-  const [newUserEmail, setNewUserEmail] = useState('')
-  const [isCreatingUser, setIsCreatingUser] = useState(false)
   const [userError, setUserError] = useState(null)
-  // Goes up by 1 on every save; used to show the "Saved" message.
-  const [saveCount, setSaveCount] = useState(0)
+  // The "Saved" message: shown for 1.5 seconds after each save.
   const [showSaved, setShowSaved] = useState(false)
+  const savedTimerRef = useRef(null)
 
   // Load available users from backend / mock
   useEffect(() => {
@@ -70,19 +68,22 @@ function SettingsPage() {
     fetchUsers()
   }, [useMock, userId])
 
-  // After each save, show "Saved" for 1.5 seconds, then hide it.
-  useEffect(() => {
-    if (saveCount === 0) return
+  // Show "Saved" for 1.5 seconds. Called from the change handlers (not from an effect), so
+  // it doesn't cause an extra render. A new save restarts the 1.5 seconds.
+  function markSaved() {
     setShowSaved(true)
-    const timer = setTimeout(() => setShowSaved(false), 1500)
-    return () => clearTimeout(timer) // cancel the old timer if the user saves again quickly
-  }, [saveCount])
+    clearTimeout(savedTimerRef.current)
+    savedTimerRef.current = setTimeout(() => setShowSaved(false), 1500)
+  }
+
+  // Stop the timer if the page closes while "Saved" is showing.
+  useEffect(() => () => clearTimeout(savedTimerRef.current), [])
 
   function handleMockChange(event) {
     const checked = event.target.checked
     setUseMock(checked)
     save(USE_MOCK_KEY, String(checked)) // stored as the text "true" or "false"
-    setSaveCount((count) => count + 1)
+    markSaved()
   }
 
   // The Dashboard reads this setting each time it starts listening for data.
@@ -90,7 +91,7 @@ function SettingsPage() {
     const value = event.target.value
     setMetricsSource(value)
     save(METRICS_SOURCE_KEY, value)
-    setSaveCount((count) => count + 1)
+    markSaved()
   }
 
   // "Heavily queried threshold": save it only if it is a whole number ≥ 1.
@@ -104,21 +105,21 @@ function SettingsPage() {
     }
     setThresholdError(null)
     save(HEAVY_THRESHOLD_KEY, String(number))
-    setSaveCount((count) => count + 1)
+    markSaved()
   }
 
   function handleUserIdChange(event) {
     const value = event.target.value.trim()
     setUserId(value)
     save(USER_ID_KEY, value)
-    setSaveCount((count) => count + 1)
+    markSaved()
   }
 
   function handleSelectUser(event) {
     const selected = event.target.value
     setUserId(selected)
     save(USER_ID_KEY, selected)
-    setSaveCount((count) => count + 1)
+    markSaved()
   }
 
   async function handleUseDemo() {
@@ -126,30 +127,11 @@ function SettingsPage() {
       const demo = await getDemoUser()
       setUserId(demo.id || DEMO_USER_ID)
       save(USER_ID_KEY, demo.id || DEMO_USER_ID)
-      setSaveCount((count) => count + 1)
+      markSaved()
     } catch {
       setUserId(DEMO_USER_ID)
       save(USER_ID_KEY, DEMO_USER_ID)
-      setSaveCount((count) => count + 1)
-    }
-  }
-
-  async function handleCreateUser(event) {
-    event.preventDefault()
-    if (!newUserEmail.trim()) return
-    setIsCreatingUser(true)
-    setUserError(null)
-    try {
-      const created = await createUser(newUserEmail.trim())
-      setUsers((prev) => [...prev, created])
-      setUserId(created.id)
-      save(USER_ID_KEY, created.id)
-      setNewUserEmail('')
-      setSaveCount((count) => count + 1)
-    } catch (err) {
-      setUserError(getErrorMessage(err))
-    } finally {
-      setIsCreatingUser(false)
+      markSaved()
     }
   }
 
@@ -228,28 +210,7 @@ function SettingsPage() {
         </button>
       </div>
 
-      {/* Create new user account form */}
-      <form onSubmit={handleCreateUser} style={{ marginTop: '16px', borderTop: '1px solid var(--border-strong)', paddingTop: '16px' }}>
-        <label className="settings-field">
-          Create New User Account
-          <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-            <input
-              type="email"
-              className="text-input"
-              value={newUserEmail}
-              onChange={(e) => setNewUserEmail(e.target.value)}
-              placeholder="e.g. developer@company.com"
-            />
-            <button
-              type="submit"
-              className="small-button"
-              disabled={isCreatingUser || !newUserEmail.trim()}
-            >
-              {isCreatingUser ? 'Creating...' : 'Create'}
-            </button>
-          </div>
-        </label>
-      </form>
+      <p className="settings-note">To add, delete or reset accounts, use the Users page.</p>
 
       {userError && <p className="card-error" style={{ marginTop: '12px' }}>{userError}</p>}
       {showSaved && <p className="saved-message">Saved</p>}

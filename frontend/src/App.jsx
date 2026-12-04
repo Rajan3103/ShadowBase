@@ -8,7 +8,9 @@
 // - the keyboard shortcuts help: "?" opens it (not while typing). Esc closes the help
 //   first; only the next Esc exits focus mode.
 // - an ErrorBoundary around the pages, so one crashing page doesn't blank the whole app.
-import { useEffect, useState } from 'react'
+// - "lazy loading": each big page (Editor, Dashboard, ...) is a separate file the browser only
+//   downloads when that page is first opened, so the app starts faster.
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/Sidebar.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
@@ -16,14 +18,17 @@ import ShortcutsHelp from './components/ShortcutsHelp.jsx'
 import RequireRole from './components/RequireRole.jsx'
 import { useAuth } from './components/AuthProvider.jsx'
 import { HOME_PATH } from './services/auth.js'
+// Small pages needed straight away: loaded with the app.
 import LoginPage from './pages/LoginPage.jsx'
-import EditorPage from './pages/EditorPage.jsx'
-import SandboxesPage from './pages/SandboxesPage.jsx'
-import DataSourcesPage from './pages/DataSourcesPage.jsx'
-import DashboardPage from './pages/DashboardPage.jsx'
-import SettingsPage from './pages/SettingsPage.jsx'
-import UsersPage from './pages/UsersPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
+// Big pages: loaded the first time they are opened (see <Suspense> below).
+const EditorPage = lazy(() => import('./pages/EditorPage.jsx'))
+const SandboxesPage = lazy(() => import('./pages/SandboxesPage.jsx'))
+const DataSourcesPage = lazy(() => import('./pages/DataSourcesPage.jsx'))
+const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'))
+const UsersPage = lazy(() => import('./pages/UsersPage.jsx'))
+const AccountPage = lazy(() => import('./pages/AccountPage.jsx'))
 
 const FOCUS_KEY = 'shadowbase.focusMode'
 const ADMIN_ONLY = ['admin']
@@ -89,6 +94,8 @@ function MainLayout() {
       <main className="content">
         {/* key = the address: a new page gets a fresh boundary (an old error disappears). */}
         <ErrorBoundary key={location.pathname}>
+          {/* While a page's file is downloading, show a short "Loading..." line. */}
+          <Suspense fallback={<p className="card-meta page-loading">Loading...</p>}>
           <Routes>
             {/* Visiting "/" (or the old /overview address) opens the SQL Editor */}
             <Route path="/" element={<Navigate to={HOME_PATH} replace />} />
@@ -128,9 +135,13 @@ function MainLayout() {
               }
             />
 
+            {/* Every signed-in user: change your own password */}
+            <Route path="/account" element={<AccountPage />} />
+
             {/* Any other address: the 404 page */}
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
+          </Suspense>
         </ErrorBoundary>
       </main>
 

@@ -1,0 +1,52 @@
+# e2e.yml — runs the WHOLE ShadowBase stack on GitHub and checks the pipeline end to end:
+# production MySQL → Debezium → Kafka → replayer → sandbox PostgreSQL → metrics.
+#
+# It is slow (it downloads and starts Kafka, Debezium, two MySQLs, the backend, replayer and
+# frontend), so it does not run on every push. Start it by hand:
+#   GitHub → Actions → "End-to-end (full stack)" → "Run workflow".
+# It also runs once a week, to notice if something broke without anyone noticing.
+# Handy when your own computer has no Docker.
+name: End-to-end (full stack)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1' # Mondays 03:00 UTC
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Throw-away values for this run only.
+      MYSQL_ROOT_PASSWORD: e2e-root-password
+      DEBEZIUM_DB_PASSWORD: e2e-debezium-password
+      JWT_SECRET: e2e-jwt-secret-that-is-longer-than-32-characters
+      SHADOWBASE_SERVICE_KEY: e2e-service-key
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      - name: Start the full stack
+        run: docker compose up -d --build
+
+      - name: Run the end-to-end smoke test
+        run: bash scripts/e2e-smoke.sh
+
+      # When something fails, show the last lines of every container's log on the Summary page.
+      - name: Container logs (on failure)
+        if: failure()
+        run: |
+          {
+            echo "## Container logs (last 80 lines each)"
+            for c in $(docker compose ps -a --format '{{.Name}}'); do
+              echo "### $c"
+              echo '```text'
+              docker logs --tail 80 "$c" 2>&1
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop everything
+        if: always()
+        run: docker compose down -v

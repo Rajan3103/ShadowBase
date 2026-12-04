@@ -100,7 +100,9 @@ The sandbox database needs a matching table, for example:
 CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(100), email VARCHAR(255));
 ```
 
-**With Docker:**
+**With the whole system in Docker:** `docker compose up -d --build` in the repository root starts the replayer too, already connected to Kafka (`kafka:9092`), the backend and the service key.
+
+**With Docker, on its own:**
 
 ```powershell
 cd replayer
@@ -130,7 +132,7 @@ mvn -B test "-Dgroups=integration"   # integration test: needs PostgreSQL (below
 | `ReplayerMetricsTest`, `ReplayerResultTest` | Counters and results |
 | `SqlReplayerServiceTest` *(tag `integration`)* | Real SQL on PostgreSQL at `localhost:5432/shadowbase` (`postgres` / `postgres`) |
 
-Integration tests are excluded from the normal run (`excludedGroups` in `pom.xml`). On GitHub, the unit tests run in two workflows: the **replayer** job in `ci.yml` and `replayer-ci.yml`.
+Integration tests are excluded from the normal run (`excludedGroups` in `pom.xml`). On GitHub, the unit tests run in the **replayer** job of `.github/workflows/ci.yml` (with a PostgreSQL service for the integration test setup), and the Docker image is built by its **docker** job.
 
 ## Folder structure
 

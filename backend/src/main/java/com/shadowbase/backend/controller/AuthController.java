@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.shadowbase.backend.dto.LoginRequest;
+import com.shadowbase.backend.dto.ChangePasswordRequest;
 import com.shadowbase.backend.dto.LoginResponse;
 import com.shadowbase.backend.dto.UserResponse;
 import com.shadowbase.backend.security.AuthService;
@@ -65,6 +66,20 @@ public class AuthController {
     public ResponseEntity<UserResponse> me(@AuthenticationPrincipal Jwt jwt) {
         UUID id = UUID.fromString(jwt.getClaimAsString(JwtService.USER_ID_CLAIM));
         return ResponseEntity.ok(userService.getUserById(id));
+    }
+
+    /**
+     * Changes your own password: { "currentPassword": "...", "newPassword": "..." }.
+     * Wrong current password or a too-short new one → 400 with a message.
+     */
+    @PostMapping("/password")
+    public ResponseEntity<Void> changePassword(@AuthenticationPrincipal Jwt jwt,
+                                               @RequestBody ChangePasswordRequest request) {
+        UUID id = UUID.fromString(jwt.getClaimAsString(JwtService.USER_ID_CLAIM));
+        userService.changeOwnPassword(id,
+                request != null ? request.getCurrentPassword() : null,
+                request != null ? request.getNewPassword() : null);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/ping")

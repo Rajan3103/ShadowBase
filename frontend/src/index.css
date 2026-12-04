@@ -2300,3 +2300,29 @@ kbd {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---------- My account page ---------- */
+.account-page {
+  max-width: 560px;
+}
+
+.account-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.account-submit {
+  margin-top: 14px;
+}
+
+.users-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* "Loading..." while a page's code downloads (lazy loading, App.jsx) */
+.page-loading {
+  padding: 8px 0;
+}

@@ -92,6 +92,8 @@ Invoke-RestMethod http://localhost:8080/api/metrics -Headers @{ Authorization = 
 | The replayer's metrics don't arrive (401 in its log) | Its `SHADOWBASE_SERVICE_KEY` must equal the backend's |
 | `Table '...' doesn't exist` / `Unknown column 'role'` | `schema.sql` didn't run: check `SQL_INIT_MODE` isn't `never`, and that the DB user may create tables |
 
+**With Docker (no Java or MySQL needed on your computer):** the `Dockerfile` builds the backend (Java 25) into a small image. The easiest way is the full stack from the repository root: `docker compose up -d --build` (see the [root README](../README.md)). It starts the backend with its own MySQL, and gives it the Docker socket so it can still create sandbox containers.
+
 **Without a local MySQL:** `.\mvnw.cmd spring-boot:test-run` starts the app with `TestBackendApplication`, which uses a throw-away MySQL 8.4 container from Testcontainers (Docker must be running). Its data is lost when you stop the app.
 
 ## Configuration
@@ -136,10 +138,12 @@ Every request is checked by `security/SecurityConfig.java`:
 
 | Who | May call |
 |---|---|
-| Everyone (no login) | `POST /api/auth/login`, `GET /api/auth/ping`, `/actuator/health` |
-| **CLIENT** | All other `/api/**` endpoints: sandboxes, containers, SQL, schema import, seeding, risk analysis, column usage, metrics (incl. reset), `GET /api/users` |
-| **ADMIN** | Everything a client may, plus `/api/datasources/**`, linking data sources to containers, `POST /api/users`, `/api/heap-dumps/**`, `POST /api/metrics/record` |
-| **SERVICE** (replayer) | `POST /api/metrics/record`, `POST /api/analysis/column-usage`, `GET /api/sandboxes/**`, `GET /api/users/**` |
+| Everyone (no login) | `POST /api/auth/login`, `GET /api/auth/ping`, `GET /api/health`, `/actuator/health`, Swagger UI (`/swagger-ui.html`, `/v3/api-docs`) |
+| **CLIENT** | All other `/api/**` endpoints: **their own** sandboxes (and everything inside them: containers, SQL, schema import, seeding), risk analysis, column usage, metrics (incl. reset), `GET /api/users`, changing their own password |
+| **ADMIN** | Everything a client may, on **every** sandbox, plus `/api/datasources/**`, linking data sources to containers, creating / deleting users and resetting passwords, `/api/heap-dumps/**`, `POST /api/metrics/record` |
+| **SERVICE** (replayer) | `POST /api/metrics/record`, `POST /api/analysis/column-usage` (+ `/batch`), **reading** any sandbox (`GET /api/sandboxes/**`), `GET /api/users/**` |
+
+**Sandbox ownership** (`security/SandboxAccessRules.java`): every address under `/api/sandboxes/{id}/...` checks that a client owns that sandbox (the sandbox's user = the user in the token), otherwise **403**. `GET /api/sandboxes/user/{userId}` only works for your own `userId`. A client who creates a sandbox always becomes its owner, whatever `userId` the request names. A sandbox ID that doesn't exist still gets the normal 404.
 
 - Passwords are stored as **BCrypt** hashes. Accounts created before this (plain-text passwords) still work: the password is hashed the first time that user logs in.
 - No cookies or server sessions are used (each request carries its token), so CSRF protection is off.
@@ -217,8 +221,10 @@ Test response: `{ success, message, databaseType, latencyMs, host, port, databas
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/analysis/migration-risk` (also `/api/analysis`) | Check a script: body `{ sql, heavilyQueriedThreshold? }` |
-| `GET` | `/api/analysis/column-usage?table=customers` | `{ "email": 120, "phone": 45 }` for one table |
+| `GET` | `/api/analysis/column-usage?table=customers` | `{ "email": 120, "phone": 45 }` for one table; without `table`: every table |
+| `GET` | `/api/analysis/column-usage/tables` | Tables that have usage data, e.g. `["customers"]` (the Dashboard's table picker) |
 | `POST` | `/api/analysis/column-usage` | Record usage: `{ table, column, count }` |
+| `POST` | `/api/analysis/column-usage/batch` | Record many at once: `{ "customers": { "email": 3, "name": 1 } }` |
 | `POST` | `/api/analysis/column-usage/reset` | Clear all usage |
 
 Risk response: `{ totalRisks, highRisks, mediumRisks, lowRisks, hasBreakingRisks, findings: [{ level, rule, message, line, statement, table }] }`
@@ -239,6 +245,8 @@ Risk response: `{ totalRisks, highRisks, mediumRisks, lowRisks, hasBreakingRisks
 | `POST` | `/api/auth/login` | `{ email, password }` → `{ token, tokenType, expiresAt, user }`; wrong login → 401 `"Wrong email or password."` |
 | `GET` | `/api/auth/me` | The user behind the token |
 | `GET` | `/api/auth/ping` | `{ status: "ok" }` without logging in (the frontend's backend-status check) |
+| `POST` | `/api/auth/password` | Change your own password: `{ currentPassword, newPassword }` (6+ characters) → 204; wrong current password → 400 |
+| `GET` | `/api/health` | `{ status: "UP" }` without logging in |
 
 ### Users
 
@@ -248,6 +256,8 @@ Risk response: `{ totalRisks, highRisks, mediumRisks, lowRisks, hasBreakingRisks
 | `GET` | `/api/users/{id}` | Get one |
 | `POST` | `/api/users` | Create, **admins only** (`{ emailId, password, role? }`, role `ADMIN` / `CLIENT`, default `CLIENT`) |
 | `GET` | `/api/users/demo` | Get or create the demo user |
+| `DELETE` | `/api/users/{id}` | Delete a user, **admins only** → 204. Refused with **409** for yourself, the last admin, or a user who still owns sandboxes |
+| `PUT` | `/api/users/{id}/password` | Set a new password, **admins only**: `{ newPassword }` → 204 |
 
 ### Live metrics (WebSocket)
 
@@ -275,9 +285,11 @@ cd backend
 .\mvnw.cmd test
 ```
 
-**175 tests.** They cover the controllers, the services (sandboxes, SQL execution, schema import, data sources, seeding, metrics, risk analysis, column usage), the heap dump parser and algorithms, and the security and WebSocket code:
+**203 tests.** They cover the controllers, the services (sandboxes, SQL execution, schema import, data sources, seeding, metrics, risk analysis, column usage), the heap dump parser and algorithms, and the security and WebSocket code:
 
 - `SecurityRulesTest` sends real HTTP requests through the real security rules (no database needed): no token → 401, client on an admin endpoint → 403, the replayer's service key, and so on.
+- `SandboxOwnershipTest`: a client's own sandbox → 200, someone else's → 403, admins see all, the replayer may only read, and a client always owns what they create.
+- `UserAccountManagementTest`: deleting users (not yourself / the last admin / an owner of sandboxes) and changing / resetting passwords.
 - `AuthServiceTest` and `JwtServiceTest` cover passwords and tokens, including the plain-text upgrade.
 - `MetricsWebSocketHandlerTest` covers what the socket sends, and that it refuses connections without a valid token.
 
@@ -289,11 +301,11 @@ cd backend
 | `SchemaImportIntegrationTest` (1) | A `.sql` file is imported into a real PostgreSQL container |
 | `MigrationAnalysisWiringTest` (2) | Spring injects the usage tracker and the JSqlParser analysis, and dropping a heavily queried column gives `DROPPED_HEAVILY_QUERIED_COLUMN` |
 
-With Docker Desktop running, success looks like `Tests run: 175, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`. The Docker tests also run `schema.sql` on a real MySQL.
+With Docker Desktop running, success looks like `Tests run: 203, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`. The Docker tests also run `schema.sql` on a real MySQL.
 
 These are the only tests that catch **wiring** mistakes. For example, a `@Service` with two constructors and no `@Autowired` makes Spring fail with "No default constructor found". Unit tests create classes with `new`, so they never notice that.
 
-**CI:** GitHub Actions runs `mvn -B test` on every push and pull request (the **backend** job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)), with Docker, so all 175 run. If it fails, the run's **Summary** page lists each failing test class with its error, and the full reports can be downloaded as the **backend-test-reports** artifact.
+**CI:** GitHub Actions runs `mvn -B test` on every push and pull request (the **backend** job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)), with Docker, so all 203 run. If it fails, the run's **Summary** page lists each failing test class with its error, and the full reports can be downloaded as the **backend-test-reports** artifact.
 
 ## Folder structure
 
@@ -301,12 +313,14 @@ These are the only tests that catch **wiring** mistakes. For example, a `@Servic
 backend/
 ├── pom.xml                         # Maven build (Java 25, Spring Boot 4.1)
 ├── mvnw, mvnw.cmd                  # Maven wrapper
+├── Dockerfile                      # Build + run image (Java 25); used by the root docker-compose.yml
 └── src/
     ├── main/
     │   ├── java/com/shadowbase/backend/
     │   │   ├── BackendApplication.java   # Entry point
     │   │   ├── controller/               # REST controllers (one per area above, incl. AuthController)
-    │   │   ├── security/                 # SecurityConfig (rules), JWT login tokens, replayer service key, demo accounts
+    │   │   ├── security/                 # SecurityConfig (rules), sandbox ownership, JWT login tokens, replayer service key, demo accounts
+    │   │   ├── config/                   # OpenApiConfig (Swagger UI)
     │   │   ├── websocket/                # /ws/metrics live push + token check
     │   │   ├── service/                  # Business logic
     │   │   │   ├── adapter/              # PostgreSQL / MySQL dialect differences
@@ -325,8 +339,8 @@ backend/
 ## Known limitations
 
 - **Development defaults for secrets.** `JWT_SECRET` and `SHADOWBASE_SERVICE_KEY` have built-in values so everything works on one computer. Anywhere shared, set your own, and set `SHADOWBASE_DEMO_ACCOUNTS=false`.
-- **Roles, not ownership.** A client can open any sandbox whose ID they know; sandboxes aren't yet limited to their owner.
-- **No "delete user" or "change password" endpoint** yet, and no token revoking: a token stays valid until it expires (8 h) or `JWT_SECRET` changes.
+- **No token revoking.** A token stays valid until it expires (8 h) or `JWT_SECRET` changes, even after a password change or a deleted user.
+- **Sandboxes from before ownership** that have no owner can only be opened by admins.
 - **`schema.sql` must follow the entities.** If you change an entity, update `schema.sql` too, or the backend fails on the missing / wrong column. It only adds missing tables and the `role` column; it doesn't change existing columns.
 - **Multi-statement scripts** run with one JDBC `execute()` call and are not wrapped in a transaction. MySQL needs `allowMultiQueries=true` for several statements.
 - Metrics, replay errors and column usage are **in memory** only.

@@ -1,0 +1,9 @@
+# Files Docker does not need to copy into the build (faster builds, no secrets).
+node_modules
+dist
+coverage
+.vite
+*.log
+.env
+.env.*
+README.md

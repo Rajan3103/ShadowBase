@@ -94,7 +94,7 @@ A database admin wants to **merge two tables** (`customers` and `customer_profil
 ## ✨ Features
 
 ### Backend (`backend/`)
-- **Login and roles** — `POST /api/auth/login` returns a JWT token; every endpoint checks the role (**ADMIN** / **CLIENT**). Passwords are BCrypt-hashed; the replayer uses a service key.
+- **Login and roles** — `POST /api/auth/login` returns a JWT token; every endpoint checks the role (**ADMIN** / **CLIENT**), and clients only reach **their own sandboxes**. Passwords are BCrypt-hashed (change / reset / delete-user endpoints); the replayer uses a service key. API docs in **Swagger UI**.
 - **Sandboxes** — create, start, stop and delete isolated environments, each owned by a user.
 - **Shadow database containers** — PostgreSQL (`postgres:16-alpine`) and MySQL (`mysql:8.4`) containers started on demand with **Testcontainers**.
 - **Schema import** — upload a `.sql` file and run it against a sandbox container, with import status and history.
@@ -117,6 +117,7 @@ A database admin wants to **merge two tables** (`customers` and `customer_profil
 - **SQL editor** — Monaco editor, container picker, **Ctrl+Enter** to run, **Apply Migration** with a safety confirmation, **Check Risk** (risky lines underlined, CRITICAL heavy-column warnings with suggested fixes), saved scripts, `.sql` import / export, layouts and focus mode.
 - **Dashboard** — CDC pipeline status, live replay metrics and error-rate chart, column-usage chart, and a terminal-style **SQL error console** — from the backend (live) or mock data.
 - **Data Sources** and **Settings** (admin) — test and link source databases; mock mode, dashboard data source and the heavy-column threshold.
+- **Users** (admin) and **My account** (everyone) — add, delete and reset accounts; change your own password.
 - **Mock mode (on by default)** — the whole UI works without a backend, using realistic fake data. Midnight Indigo dark theme.
 
 ## 🛠️ Tech Stack
@@ -174,7 +175,9 @@ ShadowBase/
 │   └── package.json
 ├── docker/
 │   └── debezium/                     # MySQL + Debezium + Kafka CDC stack (docker-compose, connector, checks)
-├── .github/workflows/                # CI: ci.yml (frontend, backend, replayer) and replayer-ci.yml
+├── docker-compose.yml                # The whole system in Docker (includes docker/debezium)
+├── scripts/e2e-smoke.sh              # End-to-end check of the running stack
+├── .github/workflows/                # CI: ci.yml (frontend, backend, replayer, docker) and e2e.yml (manual full-stack run)
 └── README.md
 ```
 
@@ -209,6 +212,28 @@ Each folder has its own README with setup, configuration and testing details:
 git clone https://github.com/Rajan3103/ShadowBase.git
 cd ShadowBase
 ```
+
+### The quickest full demo: everything in Docker (one command)
+
+Needs only **Docker Desktop** (running). From the repository root:
+
+```powershell
+Copy-Item .env.example .env              # first time: then edit the passwords in .env
+docker compose up -d --build             # builds and starts all 9 services (first time: ~5–10 min)
+docker compose --profile traffic up -d   # optional: fake production traffic every 2 s
+```
+
+| Open | What |
+|---|---|
+| **http://localhost:3000** | The app; sign in with `admin@shadowbase.dev` / `admin123` and click **Use the real backend** on the login page |
+| http://localhost:8080/swagger-ui.html | API documentation (click **Authorize** and paste a login token) |
+| http://localhost:8083/connectors | Kafka Connect (Debezium) |
+
+- **Set up automatically:** the database tables, the demo accounts, the Debezium MySQL user, the `customers` table, and the connector registration.
+- **Check that everything works:** run `bash scripts/e2e-smoke.sh` (Git Bash). It creates a sandbox, inserts rows into the production MySQL, and checks they arrive in the sandbox and in the metrics.
+- **Stop:** `docker compose down` (add `-v` to delete the data).
+
+The steps below run each part **without** Docker for the app itself, which is handier while developing.
 
 ### 2. Frontend only (quickest — no backend needed)
 
@@ -264,9 +289,10 @@ Insert a row into the CDC MySQL database, or start the **traffic generator** for
 
 | Service | Port |
 |---|---|
-| React frontend (Vite) | 5173 |
-| Spring Boot backend | 8080 |
-| MySQL (backend metadata) | 3306 |
+| React frontend (Vite dev server) | 5173 |
+| React frontend (Docker, Nginx) | 3000 |
+| Spring Boot backend (+ Swagger UI) | 8080 |
+| MySQL (backend metadata) | 3306 locally, **3307** in Docker |
 | Kafka (Docker CDC stack) | 9092 inside Docker, **9094** from your computer |
 | Kafka Connect / Debezium | 8083 |
 | MySQL (CDC "production" source) | 3309 |
@@ -399,7 +425,7 @@ The complete list, with request and response details, is in [backend/README.md](
 ## 🧪 Running Tests
 
 ```bash
-# Backend: 175 tests (5 need Docker and are skipped without it)
+# Backend: 203 tests (5 need Docker and are skipped without it)
 cd backend
 ./mvnw test
 
@@ -414,12 +440,12 @@ npm test
 npm run build
 ```
 
-**CI:** GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs all three on every push and on pull requests to `main`: the frontend (lint, tests, build), the backend (with Docker, so all tests run), and the replayer. The badge at the top shows the result for `main`. When a job fails, the run's **Summary** page lists the failing tests, and the test reports can be downloaded as artifacts.
+**CI:** GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs four jobs on every push and on pull requests to `main`: the frontend (lint, tests, build), the backend (with Docker, so all tests run), the replayer, and **docker** (builds the three images and checks the compose files). The badge at the top shows the result for `main`. When a job fails, the run's **Summary** page lists the failing tests, and the test reports can be downloaded as artifacts. A separate **End-to-end (full stack)** workflow ([`e2e.yml`](.github/workflows/e2e.yml)) starts the whole system in Docker and runs `scripts/e2e-smoke.sh`; start it by hand under **Actions → End-to-end (full stack) → Run workflow** (it also runs weekly).
 
 ## ⚠️ Known Limitations
 
 - **Development defaults for secrets.** `JWT_SECRET`, `SHADOWBASE_SERVICE_KEY` and the demo accounts work out of the box on one computer; change them (and set `SHADOWBASE_DEMO_ACCOUNTS=false`) anywhere shared.
-- **Roles, not ownership.** Clients can open any sandbox whose ID they know. There is no delete-user or change-password endpoint yet.
+- **No token revoking.** A login token stays valid until it expires (8 hours), even after a password change.
 - **Mock-mode logins** (mock data on) are checked in the browser only, which is fine for demos without a backend but is not security.
 - **Only the `customers` table is captured** by the CDC pipeline, and MySQL changes are replayed into **PostgreSQL** sandboxes, so MySQL-only syntax can fail there (it shows up as a replay error).
 - **Metrics, replay errors and column usage are kept in memory** by the backend, so they reset when it restarts.
@@ -457,6 +483,10 @@ npm run build
 - [x] Table creation script for the backend metadata database (`schema.sql`, runs at startup)
 - [x] Mock production traffic generator (`docker compose --profile traffic`)
 - [x] WebSocket push for metrics (`/ws/metrics`, with polling as fallback)
+- [x] Sandbox ownership (clients only see and use their own sandboxes)
+- [x] Delete users, reset passwords (admin) and change your own password ("My account")
+- [x] Swagger API docs, health endpoint, column-usage tables / batch APIs
+- [x] Full stack in Docker (`docker compose up`), automatic Debezium setup, end-to-end smoke test (+ manual CI workflow)
 
 ## 👥 Team
 

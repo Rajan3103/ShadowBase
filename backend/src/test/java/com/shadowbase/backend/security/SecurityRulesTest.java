@@ -39,7 +39,7 @@ import com.shadowbase.backend.service.UserService;
  * The services behind the controllers are Mockito fakes; only the security rules are real.
  */
 @WebMvcTest(controllers = {AuthController.class, MetricsController.class, DataSourceController.class, UserController.class})
-@Import({SecurityConfig.class, JwtService.class})
+@Import({SecurityConfig.class, JwtService.class, SandboxAccessRules.class})
 @TestPropertySource(properties = "shadowbase.security.service-key=test-service-key")
 class SecurityRulesTest {
 
@@ -57,6 +57,8 @@ class SecurityRulesTest {
     private MetricsService metricsService;
     @MockitoBean
     private DataSourceService dataSourceService;
+    @MockitoBean
+    private com.shadowbase.backend.Repository.SandboxRepository sandboxRepository; // used by SandboxAccessRules
 
     private String adminToken;
     private String clientToken;

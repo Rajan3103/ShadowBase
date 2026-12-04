@@ -20,6 +20,8 @@ docker/
     ├── validate-config.ps1      # Checks the compose file and connector JSON
     ├── health-check.ps1         # Checks the containers, the Connect API and the connector
     ├── traffic-generator.sh     # Fake production traffic (the optional "traffic-generator" service)
+    ├── register-connector.sh    # Registers the connector (run by the "connector-init" service)
+    ├── init/01-debezium-user.sh # First start: creates the debezium user and the customers table
     └── verify-insert-event.ps1  # Checks that an INSERT reached the Kafka topic
 ```
 
@@ -30,6 +32,7 @@ docker/
 | Kafka (KRaft, no ZooKeeper) | `shadowbase-kafka` | `quay.io/debezium/kafka:3.7` | `9092`, `9094` |
 | Debezium Connect | `shadowbase-debezium` | `quay.io/debezium/connect:3.7` | `8083` |
 | MySQL (CDC source) | `shadowbase-mysql-cdc` | `mysql:8.4` | `3309` → 3306 |
+| Connector setup *(runs once, then exits)* | `shadowbase-connector-init` | `curlimages/curl` | — |
 | Traffic generator *(optional, profile `traffic`)* | `shadowbase-traffic-generator` | `mysql:8.4` | — |
 
 - **Kafka:** containers use `kafka:9092`. Programs on your computer must use **`localhost:9094`**.
@@ -44,7 +47,7 @@ docker/
   ```powershell
   cd d:\ShadowBase
   Copy-Item .env.example .env
-  notepad .env        # set MYSQL_ROOT_PASSWORD
+  notepad .env        # set MYSQL_ROOT_PASSWORD and DEBEZIUM_DB_PASSWORD
   ```
 
   `.env` is in `.gitignore`. Never commit it.
@@ -64,46 +67,26 @@ docker compose --env-file .\.env -f .\docker\debezium\docker-compose.yml up -d
 docker compose --env-file .\.env -f .\docker\debezium\docker-compose.yml ps
 ```
 
-Wait until all three show `healthy` (about a minute the first time).
+Wait until `kafka`, `connect` and `mysql-cdc` show `healthy` (about a minute the first time); `connector-init` then runs once and exits.
 
-## 3. Prepare MySQL (first time only)
+> **The whole system at once:** the `docker-compose.yml` in the repository root includes this stack and adds the backend, replayer and frontend: `docker compose up -d --build` (see the [root README](../README.md)).
 
-The connector logs in as a MySQL user called `debezium`, and watches the table `shadowbase_cdc.customers`. Neither is created automatically, so create them:
+## 3. Debezium user, table and connector (automatic)
 
-```powershell
-docker exec -it shadowbase-mysql-cdc mysql -uroot -p
-```
+Nothing to do by hand any more:
 
-Enter your `MYSQL_ROOT_PASSWORD`, then run (choose your own password for `debezium`):
+- **On the first start** (empty `mysql_cdc_data` volume), `init/01-debezium-user.sh` creates the MySQL user **`debezium`** with the replication permissions it needs. Its password is `DEBEZIUM_DB_PASSWORD` from `.env`. The script also creates the table **`shadowbase_cdc.customers`**.
+- **On every start**, the one-shot **`connector-init`** service waits for Kafka Connect, then registers the connector. It fills the password into `connector-config.json` (which keeps only the `${DEBEZIUM_DB_PASSWORD}` placeholder, so no secret is committed). If the connector already exists, it updates its config instead. Check it with `docker logs shadowbase-connector-init`: you should see `registered connector shadowbase-mysql-connector`.
 
-```sql
-CREATE USER IF NOT EXISTS 'debezium'@'%' IDENTIFIED BY 'choose-a-password';
-GRANT SELECT, RELOAD, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
-FLUSH PRIVILEGES;
+> **Already had the stack running before this?** Your existing volume skips the first-start script, so your `debezium` user keeps its old password. Put that password in `.env` as `DEBEZIUM_DB_PASSWORD`, and `connector-init` will use it. Or start from scratch with `down -v` (this deletes the CDC test data).
 
-USE shadowbase_cdc;
-CREATE TABLE IF NOT EXISTS customers (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(100),
-  email VARCHAR(255)
-);
-EXIT;
-```
-
-## 4. Register the connector
-
-`connector-config.json` keeps the password as the placeholder `${DEBEZIUM_DB_PASSWORD}`, so no secret is committed. Kafka Connect does not fill that placeholder in by itself, so replace it while sending the config:
+**The manual way** (only if you start the containers without compose):
 
 ```powershell
-$env:DEBEZIUM_DB_PASSWORD = "choose-a-password"     # the password from step 3
+docker exec -it shadowbase-mysql-cdc mysql -uroot -p      # then run the SQL in init/01-debezium-user.sh
+$env:DEBEZIUM_DB_PASSWORD = "your-debezium-password"
 $config = (Get-Content .\docker\debezium\connector-config.json -Raw).Replace('${DEBEZIUM_DB_PASSWORD}', $env:DEBEZIUM_DB_PASSWORD)
 Invoke-RestMethod -Method Post -Uri http://localhost:8083/connectors -ContentType 'application/json' -Body $config
-```
-
-To change the config later, delete the connector first, then register it again:
-
-```powershell
-Invoke-RestMethod -Method Delete -Uri http://localhost:8083/connectors/shadowbase-mysql-connector
 ```
 
 ## 5. Check that it works
@@ -166,8 +149,8 @@ This keeps the MySQL data. `down -v` also deletes the `mysql_cdc_data` volume, s
 | Problem | Fix |
 |---|---|
 | `Set MYSQL_ROOT_PASSWORD in .env` | Create `.env` in the repo root and pass `--env-file .\.env` |
-| Connector `FAILED`, "Access denied for user 'debezium'" | Do step 3, and register with the same password (step 4) |
-| Connector status gives 404 | It isn't registered yet: do step 4 |
+| Connector `FAILED`, "Access denied for user 'debezium'" | `DEBEZIUM_DB_PASSWORD` in `.env` doesn't match the `debezium` user's password (an older volume). Fix `.env`, then `docker compose ... up -d connector-init` |
+| Connector status gives 404 | `connector-init` hasn't run or failed: `docker logs shadowbase-connector-init` |
 | A host program can't connect to Kafka | Use `localhost:9094` (not 9092) |
 | `traffic-generator` exits with `$'\r': command not found` | The script was saved with Windows line endings. `.gitattributes` keeps `*.sh` as LF; run `git rm --cached docker/debezium/traffic-generator.sh` then `git checkout -- docker/debezium/traffic-generator.sh`, or save it with LF in your editor |
 | `cd docker/debezium && docker compose up -d` fails | Windows PowerShell 5.1 has no `&&`, and the compose file needs the root `.env`: use the command in step 2 |

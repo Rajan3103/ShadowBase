@@ -41,4 +41,19 @@ public interface UserService {
      * @return UserResponse for the demo user
      */
     UserResponse getOrCreateDemoUser();
+
+    /**
+     * Deletes a user (admins). Refused for yourself, for the last admin, and for a user who
+     * still owns sandboxes (delete those first).
+     *
+     * @param id            the user to delete
+     * @param currentUserId the admin doing it (may be null when unknown)
+     */
+    void deleteUser(UUID id, UUID currentUserId);
+
+    /** Sets a new password for any user (admins; no current password needed). */
+    void resetPassword(UUID id, String newPassword);
+
+    /** Changes your own password; the current password must be right. */
+    void changeOwnPassword(UUID userId, String currentPassword, String newPassword);
 }

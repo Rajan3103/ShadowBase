@@ -20,8 +20,11 @@ It talks to the [backend](../backend/README.md) on port 8080 and to Kafka Connec
   - A link at the bottom of the login page switches between the two, so you're never locked out when the backend is down
 - **Users** (admin only)
   - Every account with its role and creation date, and **Add account** (email, password of 6+ characters, role)
-  - Mock data off: the real backend accounts (passwords hashed with BCrypt by the backend). There's no Delete, because the backend has no delete endpoint yet
-  - Mock data on: the browser's accounts, with **Delete** (you can't delete yourself or the last admin; passwords stored as SHA-256 hashes)
+  - **Delete** (not yourself or the last admin) in both modes
+  - Mock data off: the real backend accounts (passwords hashed with BCrypt by the backend), plus **Reset password** for a user who forgot theirs. The backend refuses to delete a user who still owns sandboxes, and shows why
+  - Mock data on: the browser's accounts (passwords stored as SHA-256 hashes)
+- **My account** (everyone)
+  - Shows who you are and lets you **change your password** (current password + new one twice). Checked by the backend (`POST /api/auth/password`), or in the browser with mock data on
 - **SQL Editor**
   - Choose the target container in the active sandbox
   - Run queries (button or **Ctrl+Enter** / **Cmd+Enter**) and see results with a row count, time and message
@@ -58,6 +61,7 @@ It talks to the [backend](../backend/README.md) on port 8080 and to Kafka Connec
   - **Heavily queried threshold (queries)**: default 50; dropping a column used by at least this many recent queries is CRITICAL (used by the risk check and the column usage chart)
   - Choose, enter or create a user ID
 - **Across the app**
+  - **Faster start:** the big pages (Editor, Dashboard, …) are separate files that download the first time you open them (`React.lazy`), so the first load is smaller; "Loading..." shows meanwhile
   - **Midnight Indigo theme**: dark navy with indigo accents, including the code editor. All colours are CSS variables at the top of `src/index.css` (chart and editor colours are in `src/theme.js`), so a new theme means changing those two places
   - **Sidebar**: backend status (Online / Offline / Mock mode), checked every 15 seconds, and a **Shortcuts (?)** link
   - **Toast notifications** (bottom-right) for sandbox, script, migration, data source and metrics actions; errors stay longer (7 s)
@@ -100,6 +104,11 @@ npm run dev      # start the dev server at http://localhost:5173
 | `npm run test:coverage` | Run the tests and show code coverage |
 
 > After changing `vite.config.js` (for example the proxies), stop and restart `npm run dev`.
+
+**In Docker:**
+- The `Dockerfile` builds the app and serves it with **Nginx**. `nginx.conf` forwards `/api`, `/ws` (WebSocket) and `/connect` to the backend and Kafka Connect, just like the Vite dev server, and sends unknown paths to `index.html`, so `/editor` survives a refresh.
+- It is part of the full stack (repository root: `docker compose up -d --build`), on **http://localhost:3000**.
+- To build only this image: `docker build -t shadowbase-frontend ./frontend`.
 
 ## Mock mode vs real backend
 
@@ -144,7 +153,9 @@ The dashboard has its own setting: **Settings → Dashboard data source**.
 | Queries | `POST /api/sandboxes/{id}/containers/{containerId}/query` (or `/api/sandboxes/{id}/query`) |
 | Schema & seeding | `POST …/schema/import`, `GET …/schema/status`, `POST /api/sandboxes/{id}/data-seeds`, `GET /api/sandboxes/{id}/data-seeds/{jobId}` |
 | Login | `POST /api/auth/login`, `GET /api/auth/ping` (the sidebar's health check, no login needed) |
-| Users | `GET /api/users`, `POST /api/users` (with `role`), `GET /api/users/demo` |
+| Users | `GET /api/users`, `POST /api/users` (with `role`), `DELETE /api/users/{id}`, `PUT /api/users/{id}/password`, `GET /api/users/demo` |
+| My account | `POST /api/auth/password` |
+| Column usage | `GET /api/analysis/column-usage?table=…`, `GET /api/analysis/column-usage/tables`, `POST /api/analysis/column-usage/reset` |
 | Live metrics | WebSocket `/ws/metrics?token=…` (falls back to the metrics endpoints above) |
 | Metrics | `GET /api/metrics`, `POST /api/metrics/reset`, `GET /api/metrics/errors?limit=50` |
 | Risk check | `POST /api/analysis/migration-risk` (body `{ sql, heavilyQueriedThreshold? }`) |
@@ -170,7 +181,7 @@ npm run test:coverage   # run once and show how much code the tests cover
 |---|---|
 | `src/services/__tests__/` | `migrationRisk`, `scripts`, `metrics`, `metrics.websocket` (push + fallback to polling, with a fake WebSocket), `api` (mock mode), `auth` (local login, accounts, page access), `auth.backend` (backend login, token, expiry) |
 | `src/components/__tests__/` | `ResultsTable`, `ErrorConsole`, `ErrorBoundary`, `ShortcutsHelp` |
-| `src/pages/__tests__/` | `NotFoundPage`, `SettingsPage`, `LoginPage` (sign-in, role tabs, logout, admin-only pages, mock/backend switch), `UsersPage` (browser accounts), `UsersPage.backend` (backend accounts) |
+| `src/pages/__tests__/` | `EditorPage` (run a query, Check Risk on the demo script), `SandboxesPage` (list, create), `DataSourcesPage` (list, Test all), `DashboardPage` (badge, metric cards), `AccountPage` (change password), `NotFoundPage`, `SettingsPage`, `LoginPage` (sign-in, role tabs, logout, admin-only pages, mock/backend switch), `UsersPage` (browser accounts), `UsersPage.backend` (backend accounts: add, delete, reset password) |
 | `src/test/setup.js` | Runs before every test file (see below) |
 | `src/test/utils.jsx` | `renderWithProviders(ui, { route, role })`: renders inside a `MemoryRouter`, the `ToastProvider` and the `AuthProvider`; `role: 'admin'` or `'client'` starts the test signed in |
 
@@ -181,7 +192,7 @@ A test file is any file named `*.test.js` or `*.test.jsx`.
 - Before each test: clears `localStorage` and turns mock mode on, so no test needs the backend and no test depends on another.
 - After each test: removes what was rendered and switches back to real timers.
 - Adds `window.matchMedia` and `navigator.clipboard.writeText`, which jsdom doesn't have.
-- **Monaco** is replaced by a plain `<textarea data-testid="monaco">`. Typing in it calls `onChange`, and `onMount` gets a small fake editor. The real editor needs a real browser and downloads its code from a CDN.
+- **Monaco** is replaced by a plain `<textarea data-testid="monaco">`. Typing in it calls `onChange`, and `onMount` gets a small fake editor whose `getValue()` / line functions read the textarea (decorations, cursor moves and scrolling do nothing). The real editor needs a real browser and downloads its code from a CDN.
 - **Recharts** stays real, except `ResponsiveContainer`, which gives charts a fixed 800 × 400 size. jsdom has no layout, so it would otherwise measure 0 × 0 and draw nothing.
 
 **Before opening a pull request**
@@ -206,7 +217,9 @@ Things the tests don't cover yet should still be checked by hand with `npm run d
 frontend/
 ├── index.html
 ├── package.json
-├── vite.config.js                # Dev server; proxies /api → :8080 and /connect → :8083
+├── vite.config.js                # Dev server; proxies /api and /ws → :8080, /connect → :8083; test settings
+├── Dockerfile                    # Build the app, serve it with Nginx (port 80 → 3000 in docker compose)
+├── nginx.conf                    # Nginx: the app + forwarding of /api, /ws, /connect
 └── src/
     ├── main.jsx                  # Entry point: BrowserRouter + ToastProvider + AuthProvider + App
     ├── App.jsx                   # Login gate, layout, routes, focus mode, "?" shortcut, error boundary
@@ -229,12 +242,13 @@ frontend/
     │   └── useDocumentTitle.js   # Sets the browser tab title
     ├── pages/
     │   ├── LoginPage.jsx         # Sign in with Admin / Client tabs
-    │   ├── UsersPage.jsx         # Admin: list, add and delete login accounts
+    │   ├── UsersPage.jsx         # Admin: list, add, delete accounts, reset passwords
+    │   ├── AccountPage.jsx       # My account: change your own password
     │   ├── EditorPage.jsx        # SQL editor, migrations, risk check, saved scripts, layouts
     │   ├── SandboxesPage.jsx     # List and create sandboxes
     │   ├── DataSourcesPage.jsx   # Data sources: test, link, delete, add
     │   ├── DashboardPage.jsx     # Pipeline, metrics, chart, column usage, error console
-    │   ├── SettingsPage.jsx      # Mock mode, data source, threshold, user settings
+    │   ├── SettingsPage.jsx      # Mock mode, data source, threshold, whose sandboxes to view
     │   └── NotFoundPage.jsx      # 404 page
     ├── services/
     │   ├── api.js                # Backend REST calls, each with a mock branch
