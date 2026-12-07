@@ -151,8 +151,7 @@ ShadowBase/
 │   │   ├── Entity/                   # JPA entities (Sandbox, Container, User, DataSource, SeedJob, ...)
 │   │   ├── Repository/               # Spring Data repositories
 │   │   ├── dto/                      # Request / response objects
-│   │   ├── Exception/                # Custom exceptions + GlobalExceptionHandler
-│   │   └── heap/                     # Heap-dump (HPROF) analysis APIs (experimental)
+│   │   └── Exception/                # Custom exceptions + GlobalExceptionHandler
 │   ├── src/main/resources/application.properties
 │   └── pom.xml
 ├── replayer/                         # Kafka consumer + SQL replay (Java 21+, Maven)
@@ -391,16 +390,6 @@ Body: `{ sql, maxRows }` → `{ columns, rows, rowCount, executionTimeMs, messag
 | `DELETE` | `/api/datasources/{id}` | Delete a DataSource |
 | `POST` | `/api/sandboxes/{sandboxId}/containers/{containerId}/datasource/{dataSourceId}` | Bind an existing DataSource to a container |
 | `POST` | `/api/sandboxes/{sandboxId}/containers/{containerId}/datasource` | Create a DataSource and bind it to a container |
-
-**Heap-dump analysis** *(experimental)*
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/heap-dumps/analyze` | Upload a Java `.hprof` heap dump |
-| `GET` | `/api/heap-dumps/{snapshotId}/summary` | Analysis summary |
-| `GET` | `/api/heap-dumps/{snapshotId}/dominators` | Dominator tree |
-| `GET` | `/api/heap-dumps/{snapshotId}/objects/{objectId}/retained-size` | Retained size of an object |
-| `GET` | `/api/heap-dumps/{snapshotId}/objects/{objectId}/reference-chain` | Reference chain to a GC root |
 
 **Migration analysis and column usage**
 

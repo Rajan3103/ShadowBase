@@ -43,7 +43,7 @@ import lombok.extern.slf4j.Slf4j;
  *       wrong role → 403.</li>
  * </ol>
  * The rules follow the frontend's pages: clients get the work pages (sandboxes, SQL, risk
- * check, dashboard); data sources, creating users and heap dumps are for admins only.
+ * check, dashboard); data sources and creating users are for admins only.
  * <p>
  * No sessions or cookies are used (every request carries its token), so CSRF protection,
  * which guards cookie-based logins, is switched off.
@@ -94,7 +94,6 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/users").hasRole(ADMIN)
                 .requestMatchers(HttpMethod.DELETE, "/api/users/*").hasRole(ADMIN)
                 .requestMatchers(HttpMethod.PUT, "/api/users/*/password").hasRole(ADMIN)
-                .requestMatchers("/api/heap-dumps/**").hasRole(ADMIN)
 
                 // ---- What the replayer may do (plus people, where the UI needs it) ----
                 .requestMatchers(HttpMethod.POST, "/api/metrics/record").hasAnyRole(SERVICE, ADMIN)
