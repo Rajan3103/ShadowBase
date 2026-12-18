@@ -5,6 +5,18 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: [
+      // Fix for "import_decimal.default is not a constructor" on the Dashboard.
+      // Recharts (the charts) uses the small library decimal.js-light. Its default browser file
+      // is an old "UMD" file: if the page already has a global AMD loader (window.define.amd),
+      // it hands the library to that loader instead of exporting it. Monaco (the SQL editor)
+      // installs exactly such a loader, so opening the Dashboard after the Editor broke the
+      // charts. The library's modern ES-module file (decimal.mjs) has no such check, so we
+      // always use that one. (Exact match only: deeper imports are left alone.)
+      { find: /^decimal\.js-light$/, replacement: 'decimal.js-light/decimal.mjs' },
+    ],
+  },
   server: {
     // Any request starting with "/api" is forwarded to the Spring Boot backend.
     // The browser thinks it's talking to Vite (same address), so there are no CORS problems.
