@@ -19,7 +19,6 @@ The [frontend](../frontend/README.md) talks to this API on **http://localhost:80
 - **Users** – create (admins) and list users with their role; demo accounts are created at startup.
 - **Live metrics WebSocket** – `/ws/metrics` pushes metric changes and new replay errors to the dashboard as they happen (no polling needed).
 - **Tables created automatically** – `schema.sql` creates the metadata tables at startup (only what's missing), and adds the `role` column to older databases.
-- **Heap dump analysis** – upload a `.hprof` file and get a summary, retained sizes, reference chains and the dominator tree.
 
 > Metrics, replay errors and column usage are kept **in memory**: they reset when the backend restarts.
 
@@ -117,7 +116,7 @@ Other settings in the same file:
 | Property | Value | Meaning |
 |---|---|---|
 | `spring.jpa.hibernate.ddl-auto` | `none` | Hibernate doesn't change tables; `schema.sql` creates them |
-| `spring.servlet.multipart.max-file-size` | `10MB` | Largest schema / heap dump upload |
+| `spring.servlet.multipart.max-file-size` | `10MB` | Largest schema upload |
 | `shadowbase.seeding.batch-size` | `500` | Rows per seeding batch (max `5000`) |
 | `shadowbase.seeding.timeout-seconds` | `3600` | Seeding job timeout |
 
@@ -140,7 +139,7 @@ Every request is checked by `security/SecurityConfig.java`:
 |---|---|
 | Everyone (no login) | `POST /api/auth/login`, `GET /api/auth/ping`, `GET /api/health`, `/actuator/health`, Swagger UI (`/swagger-ui.html`, `/v3/api-docs`) |
 | **CLIENT** | All other `/api/**` endpoints: **their own** sandboxes (and everything inside them: containers, SQL, schema import, seeding), risk analysis, column usage, metrics (incl. reset), `GET /api/users`, changing their own password |
-| **ADMIN** | Everything a client may, on **every** sandbox, plus `/api/datasources/**`, linking data sources to containers, creating / deleting users and resetting passwords, `/api/heap-dumps/**`, `POST /api/metrics/record` |
+| **ADMIN** | Everything a client may, on **every** sandbox, plus `/api/datasources/**`, linking data sources to containers, creating / deleting users and resetting passwords, `POST /api/metrics/record` |
 | **SERVICE** (replayer) | `POST /api/metrics/record`, `POST /api/analysis/column-usage` (+ `/batch`), **reading** any sandbox (`GET /api/sandboxes/**`), `GET /api/users/**` |
 
 **Sandbox ownership** (`security/SandboxAccessRules.java`): every address under `/api/sandboxes/{id}/...` checks that a client owns that sandbox (the sandbox's user = the user in the token), otherwise **403**. `GET /api/sandboxes/user/{userId}` only works for your own `userId`. A client who creates a sandbox always becomes its owner, whatever `userId` the request names. A sandbox ID that doesn't exist still gets the normal 404.
@@ -268,16 +267,6 @@ Risk response: `{ totalRisks, highRisks, mediumRisks, lowRisks, hasBreakingRisks
 { "type": "error",   "data": { "id": "...", "ts": 1764590400000, "table": "customers", "operation": "INSERT", "sqlState": "42703", "message": "..." } }
 ```
 
-### Heap dumps
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/heap-dumps/analyze` | Upload a `.hprof` file (multipart) |
-| `GET` | `/api/heap-dumps/{snapshotId}/summary` | Summary |
-| `GET` | `/api/heap-dumps/{snapshotId}/objects/{objectId}/retained-size` | Retained size of an object |
-| `GET` | `/api/heap-dumps/{snapshotId}/objects/{objectId}/reference-chain` | Path from a GC root |
-| `GET` | `/api/heap-dumps/{snapshotId}/dominators` | Dominator tree |
-
 ## Tests
 
 ```powershell
@@ -285,7 +274,7 @@ cd backend
 .\mvnw.cmd test
 ```
 
-**203 tests.** They cover the controllers, the services (sandboxes, SQL execution, schema import, data sources, seeding, metrics, risk analysis, column usage), the heap dump parser and algorithms, and the security and WebSocket code:
+**185 tests.** They cover the controllers, the services (sandboxes, SQL execution, schema import, data sources, seeding, metrics, risk analysis, column usage), and the security and WebSocket code:
 
 - `SecurityRulesTest` sends real HTTP requests through the real security rules (no database needed): no token → 401, client on an admin endpoint → 403, the replayer's service key, and so on.
 - `SandboxOwnershipTest`: a client's own sandbox → 200, someone else's → 403, admins see all, the replayer may only read, and a client always owns what they create.
@@ -301,11 +290,11 @@ cd backend
 | `SchemaImportIntegrationTest` (1) | A `.sql` file is imported into a real PostgreSQL container |
 | `MigrationAnalysisWiringTest` (2) | Spring injects the usage tracker and the JSqlParser analysis, and dropping a heavily queried column gives `DROPPED_HEAVILY_QUERIED_COLUMN` |
 
-With Docker Desktop running, success looks like `Tests run: 203, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`. The Docker tests also run `schema.sql` on a real MySQL.
+With Docker Desktop running, success looks like `Tests run: 185, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`. The Docker tests also run `schema.sql` on a real MySQL.
 
 These are the only tests that catch **wiring** mistakes. For example, a `@Service` with two constructors and no `@Autowired` makes Spring fail with "No default constructor found". Unit tests create classes with `new`, so they never notice that.
 
-**CI:** GitHub Actions runs `mvn -B test` on every push and pull request (the **backend** job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)), with Docker, so all 203 run. If it fails, the run's **Summary** page lists each failing test class with its error, and the full reports can be downloaded as the **backend-test-reports** artifact.
+**CI:** GitHub Actions runs `mvn -B test` on every push and pull request (the **backend** job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)), with Docker, so all 185 run. If it fails, the run's **Summary** page lists each failing test class with its error, and the full reports can be downloaded as the **backend-test-reports** artifact.
 
 ## Folder structure
 
@@ -328,8 +317,7 @@ backend/
     │   │   ├── Entity/                   # JPA entities (sandbox, containers, users, …)
     │   │   ├── Repository/               # Spring Data repositories
     │   │   ├── dto/                      # Request / response objects
-    │   │   ├── Exception/                # Custom exceptions + GlobalExceptionHandler
-    │   │   └── heap/                     # Heap dump parser, algorithms, API
+    │   │   └── Exception/                # Custom exceptions + GlobalExceptionHandler
     │   └── resources/
     │       ├── application.properties
     │       └── schema.sql                # Creates the metadata tables at startup
