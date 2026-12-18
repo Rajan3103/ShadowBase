@@ -56,6 +56,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:-shadowbase-docker-dev-jwt-secret-change-me-0123456789}
       SHADOWBASE_SERVICE_KEY: ${SHADOWBASE_SERVICE_KEY:-shadowbase-local-dev-service-key}
       SHADOWBASE_DEMO_ACCOUNTS: ${SHADOWBASE_DEMO_ACCOUNTS:-true}
+      # true = start with sample column usage, so demos show CRITICAL warnings straight away
+      # (scripts/demo.ps1 turns it on).
+      SHADOWBASE_ANALYSIS_SEED_DEMO_STATS: ${SHADOWBASE_SEED_DEMO_STATS:-false}
       # The frontend is on :3000; let its pages open the live-metrics WebSocket.
       WEBSOCKET_ALLOWED_ORIGINS: http://localhost:*,http://127.0.0.1:*
       # Sandbox containers are started next to this one; reach their ports via the host.

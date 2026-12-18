@@ -175,6 +175,8 @@ ShadowBase/
 ├── docker/
 │   └── debezium/                     # MySQL + Debezium + Kafka CDC stack (docker-compose, connector, checks)
 ├── docker-compose.yml                # The whole system in Docker (includes docker/debezium)
+├── docs/DEMO.md                      # Demo guide: what to click and say
+├── scripts/demo.ps1                  # Start / check / stop a demo (with or without Docker)
 ├── scripts/e2e-smoke.sh              # End-to-end check of the running stack
 ├── .github/workflows/                # CI: ci.yml (frontend, backend, replayer, docker) and e2e.yml (manual full-stack run)
 └── README.md
@@ -211,6 +213,15 @@ Each folder has its own README with setup, configuration and testing details:
 git clone https://github.com/Rajan3103/ShadowBase.git
 cd ShadowBase
 ```
+
+### Giving a demo
+
+```powershell
+.\scripts\demo.ps1 mock      # frontend with sample data, no Docker needed
+.\scripts\demo.ps1 start     # the whole system in Docker (creates .env for you)
+```
+
+The SQL Editor has a **Demo scripts** list with 10 ready-made examples (safe, risky, breaking, and the fix). Follow **[docs/DEMO.md](docs/DEMO.md)** for the walkthrough.
 
 ### The quickest full demo: everything in Docker (one command)
 

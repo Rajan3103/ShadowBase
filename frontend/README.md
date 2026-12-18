@@ -33,7 +33,7 @@ It talks to the [backend](../backend/README.md) on port 8080 and to Kafka Connec
   - **Heavily queried columns**: dropping a column that live traffic still uses (at least the threshold from Settings) shows a bold **CRITICAL** finding on top, a usage bar (`120 queries · threshold 50`) and a red banner
   - Each finding shows its table and column as tags; the summary adds "· N heavily queried column(s) dropped"
   - **Suggested fix**: findings can include a fix (from the server, or from the local check). **Copy** it, or **Insert below** to add it at the end of the script (plain-English advice is added as `--` comment lines)
-  - **Load demo script**: a breaking example migration for demos
+  - **Demo scripts**: 10 ready-made examples, from safe to breaking, plus setup and reset (see [docs/DEMO.md](../docs/DEMO.md))
   - History of the last 20 scripts you ran
   - Save, load and delete named scripts; **Open** a `.sql` file and **Export** to `.sql`
   - Layouts: **Split**, **Side by side**, **Editor only**, plus **Focus mode** (hides the sidebar, Esc to exit)
@@ -179,9 +179,9 @@ npm run test:coverage   # run once and show how much code the tests cover
 
 | Folder | What is tested |
 |---|---|
-| `src/services/__tests__/` | `migrationRisk`, `scripts`, `metrics`, `metrics.websocket` (push + fallback to polling, with a fake WebSocket), `api` (mock mode), `auth` (local login, accounts, page access), `auth.backend` (backend login, token, expiry) |
+| `src/services/__tests__/` | `migrationRisk`, `scripts`, `demoScripts` (each demo gives the promised risk level), `metrics`, `metrics.websocket` (push + fallback to polling, with a fake WebSocket), `api` (mock mode), `auth` (local login, accounts, page access), `auth.backend` (backend login, token, expiry) |
 | `src/components/__tests__/` | `ResultsTable`, `ErrorConsole`, `ErrorBoundary`, `ShortcutsHelp` |
-| `src/pages/__tests__/` | `EditorPage` (run a query, Check Risk on the demo script), `SandboxesPage` (list, create), `DataSourcesPage` (list, Test all), `DashboardPage` (badge, metric cards), `AccountPage` (change password), `NotFoundPage`, `SettingsPage`, `LoginPage` (sign-in, role tabs, logout, admin-only pages, mock/backend switch), `UsersPage` (browser accounts), `UsersPage.backend` (backend accounts: add, delete, reset password) |
+| `src/pages/__tests__/` | `EditorPage` (run a query, Check Risk on a demo script), `SandboxesPage` (list, create), `DataSourcesPage` (list, Test all), `DashboardPage` (badge, metric cards), `AccountPage` (change password), `NotFoundPage`, `SettingsPage`, `LoginPage` (sign-in, role tabs, logout, admin-only pages, mock/backend switch), `UsersPage` (browser accounts), `UsersPage.backend` (backend accounts: add, delete, reset password) |
 | `src/test/setup.js` | Runs before every test file (see below) |
 | `src/test/utils.jsx` | `renderWithProviders(ui, { route, role })`: renders inside a `MemoryRouter`, the `ToastProvider` and the `AuthProvider`; `role: 'admin'` or `'client'` starts the test signed in |
 
@@ -256,6 +256,7 @@ frontend/
     │   ├── auth.js               # Login, accounts, sessions and which role may open which page
     │   ├── migrationRisk.js      # Migration risk check (server, with local fallback)
     │   ├── scripts.js            # Saved scripts in localStorage
+    │   ├── demoScripts.js        # The "Demo scripts" list; the SQL files are in src/demos/
     │   └── __tests__/            # Service tests (components/ and pages/ have one too)
     └── test/
         ├── setup.js              # Runs before every test: storage reset, Monaco/Recharts mocks

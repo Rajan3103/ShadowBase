@@ -10,7 +10,7 @@
 //   The check runs on the server (POST /api/analysis/migration-risk) and falls back to
 //   the browser check in mock mode or when the server can't be reached.
 //   Dropping a column that live traffic still uses a lot is marked CRITICAL, with a red banner.
-// - "Load demo script" puts a breaking example migration in the editor.
+// - "Demo scripts" puts a ready-made example in the editor (src/demos, services/demoScripts.js).
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import SqlEditor from '../components/SqlEditor.jsx'
@@ -24,6 +24,7 @@ import {
 } from '../services/api.js'
 import { listScripts, saveScript, deleteScript, getScript } from '../services/scripts.js'
 import { useToast } from '../components/ToastProvider.jsx'
+import { DEMO_SCRIPTS, DEMO_GROUPS, getDemoScript } from '../services/demoScripts.js'
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js'
 import { analyzeMigrationWithFallback, CRITICAL_RULE } from '../services/migrationRisk.js'
 
@@ -34,16 +35,6 @@ const MAX_HISTORY = 20
 const LAYOUT_KEY = 'shadowbase.editorLayout'
 const MAX_FILE_BYTES = 1024 * 1024 // 1 MB limit for "Open .sql"
 const CONFIRM_CHECK_DELAY_MS = 400 // wait this long after typing before checking again
-
-// The example breaking migration for the demo ("Load demo script" button).
-const DEMO_NAME = 'demo_merge_customer_profiles'
-const DEMO_SQL = `-- Demo: merge customer_profiles into customers (BREAKING)
-ALTER TABLE customers ADD COLUMN phone VARCHAR(20);
-ALTER TABLE customers ADD COLUMN city VARCHAR(100);
-UPDATE customers c SET phone = p.phone, city = p.city
-  FROM customer_profiles p WHERE p.customer_id = c.id;
-DROP TABLE customer_profiles;
-`
 
 // The three layout options for the toggle group.
 const LAYOUTS = [
@@ -597,7 +588,7 @@ function EditorPage({ focusMode, onToggleFocusMode }) {
   // "Load anyway" or "Delete" in the inline confirm panel.
   function handleConfirmPending() {
     if (pending.action === 'demo') {
-      loadDemoScript()
+      loadDemoScript(pending.name)
     } else if (pending.action === 'load') {
       loadScript(pending.name)
     } else if (!deleteScript(pending.name)) {
@@ -611,23 +602,27 @@ function EditorPage({ focusMode, onToggleFocusMode }) {
     setPending(null)
   }
 
-  // Puts the demo migration in the editor (like opening a file).
-  function loadDemoScript() {
-    setSql(DEMO_SQL)
-    setScriptName(DEMO_NAME)
+  // Puts a demo script in the editor (like opening a file).
+  function loadDemoScript(name) {
+    const demo = getDemoScript(name)
+    if (!demo) return
+    setSql(demo.sql)
+    setScriptName(demo.name)
     setSelectedName('')
-    setBaselineSql(DEMO_SQL)
+    setBaselineSql(demo.sql)
     setScriptError(null)
   }
 
-  // "Load demo script" button. With unsaved changes, ask first (same as loading a script).
-  function handleLoadDemoClick() {
+  // A demo was chosen in the list. With unsaved changes, ask first (same as loading a script).
+  function handleSelectDemo(event) {
+    const name = event.target.value
+    if (!name) return
     setScriptError(null)
     if (isUnsaved) {
-      setPending({ action: 'demo', name: DEMO_NAME })
+      setPending({ action: 'demo', name })
     } else {
       setPending(null)
-      loadDemoScript()
+      loadDemoScript(name)
     }
   }
 
@@ -837,9 +832,19 @@ function EditorPage({ focusMode, onToggleFocusMode }) {
           >
             Delete
           </button>
-          <button className="small-button" onClick={handleLoadDemoClick}>
-            Load demo script
-          </button>
+          {/* value="" keeps "Demo scripts" showing, so the same demo can be chosen again */}
+          <select className="text-input" aria-label="Demo scripts" value="" onChange={handleSelectDemo}>
+            <option value="">Demo scripts</option>
+            {DEMO_GROUPS.map((group) => (
+              <optgroup key={group} label={group}>
+                {DEMO_SCRIPTS.filter((demo) => demo.group === group).map((demo) => (
+                  <option key={demo.name} value={demo.name}>
+                    {demo.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
         </div>
 
         {/* Open / Export files */}
@@ -890,9 +895,7 @@ function EditorPage({ focusMode, onToggleFocusMode }) {
           <span>
             {pending.action === 'delete'
               ? `Delete saved script "${pending.name}"?`
-              : pending.action === 'demo'
-                ? 'You have unsaved changes. Load the demo script and lose them?'
-                : `You have unsaved changes. Load "${pending.name}" and lose them?`}
+              : `You have unsaved changes. Load "${pending.name}" and lose them?`}
           </span>
           <button className="small-button danger" onClick={handleConfirmPending}>
             {pending.action === 'delete' ? 'Delete' : 'Load anyway'}
