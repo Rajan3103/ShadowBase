@@ -1,7 +1,7 @@
 // UsersPage.backend.test.jsx — the Users page with the real backend (mock data off).
 // The backend calls (listUsers / createUser) are fakes, so no server is needed.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('../../services/api.js', async (importOriginal) => ({
@@ -52,7 +52,8 @@ describe('UsersPage (backend accounts)', () => {
     await user.click(screen.getByRole('button', { name: 'Delete client@shadowbase.dev' }))
 
     expect(deleteUser).toHaveBeenCalledWith('2')
-    expect(listUsers).toHaveBeenCalledTimes(2) // reloaded
+    // The reload starts a moment after the backend answers, so wait for it.
+    await waitFor(() => expect(listUsers).toHaveBeenCalledTimes(2)) // reloaded
     window.confirm.mockRestore()
   })
 
@@ -91,7 +92,8 @@ describe('UsersPage (backend accounts)', () => {
     await user.click(screen.getByRole('button', { name: 'Add account' }))
 
     expect(createUser).toHaveBeenCalledWith('priya@company.com', 'secret99', 'CLIENT')
-    expect(listUsers).toHaveBeenCalledTimes(2) // loaded again after adding
+    // The reload starts a moment after the backend answers, so wait for it.
+    await waitFor(() => expect(listUsers).toHaveBeenCalledTimes(2)) // loaded again after adding
   })
 
   it('does not send an email that already exists', async () => {
