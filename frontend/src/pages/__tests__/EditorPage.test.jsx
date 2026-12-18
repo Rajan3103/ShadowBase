@@ -21,11 +21,11 @@ describe('EditorPage', () => {
     expect(screen.getByRole('cell', { name: 'asha@example.com' })).toBeInTheDocument()
   })
 
-  it('Check Risk on the demo script finds the dropped table', async () => {
+  it('Check Risk on a demo script finds the dropped table', async () => {
     const user = userEvent.setup()
     renderWithProviders(<EditorPage />, { route: '/editor', role: 'client' })
 
-    await user.click(screen.getByRole('button', { name: 'Load demo script' }))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Demo scripts' }), 'demo_8_breaking_merge_profiles')
     expect(screen.getByTestId('monaco').value).toMatch(/DROP TABLE customer_profiles/)
 
     await user.click(screen.getByRole('button', { name: 'Check Risk' }))
